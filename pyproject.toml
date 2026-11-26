@@ -1,0 +1,16 @@
+[project]
+name = "luz-photo-album"
+version = "0.1.4"
+description = "Luz: a read-only photo gallery for BuckyOS that keeps originals in place."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/lurenpluto/Luz"
+Issues = "https://github.com/lurenpluto/Luz/issues"
+
+[tool.uv]
+package = false

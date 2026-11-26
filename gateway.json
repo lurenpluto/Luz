@@ -1,0 +1,16 @@
+{
+  "servers": {
+    "node_gateway": {
+      "hook_point": {
+        "main": {
+          "blocks": {
+            "photo_album": {
+              "priority": 0,
+              "block": "if match $REQ.path \"/photo-album/*\" then\n  if eq $REQ.host $NODE_INFO.this_zone_host then\n    forward \"tcp:///127.0.0.1:47831\";\n  end\n  if eq $REQ.host \"sys.${NODE_INFO.this_zone_host}\" then\n    forward \"tcp:///127.0.0.1:47831\";\n  end\n  if eq $REQ.host \"photo-album.${NODE_INFO.this_zone_host}\" then\n    forward \"tcp:///127.0.0.1:47831\";\n  end\nend"
+            }
+          }
+        }
+      }
+    }
+  }
+}

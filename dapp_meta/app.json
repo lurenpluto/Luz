@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "did": "did:bns:photo-album.lurenpluto-x",
+  "name": "photo-album",
+  "version": "0.1.4",
+  "owner": "did:bns:lurenpluto-x",
+  "author": "did:bns:lurenpluto-x",
+  "show_name": "Luz",
+  "categories": ["web"],
+  "permissions": [],
+  "selector_type": "static",
+  "service_config_tips": {},
+  "presentation": {
+    "title": {"zh-CN": "Luz", "en": "Luz"},
+    "summary": {"zh-CN": "记忆拾光 · 把光装进相框", "en": "Frame the light. Keep the memories."},
+    "description": {"zh-CN": "Luz 是保留照片原位置的个人只读相册。浏览自己的照片，在光影中重温记忆。"},
+    "icons": {},
+    "links": {"app_icon_url": "icon.svg?v=0.1.4"},
+    "license": "AGPL-3.0-only"
+  }
+}

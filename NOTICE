@@ -1,0 +1,10 @@
+Luz · 记忆拾光
+Copyright Luz contributors
+
+Luz is licensed under AGPL-3.0-only. See LICENSE.
+The application was developed in a BuckyOS checkout and is now maintained
+in https://github.com/lurenpluto/Luz.
+
+BuckyOS, its CLI, CYFS gateway and FFmpeg are separately installed runtime
+or development tools. Their licenses remain applicable to those tools;
+their binaries are not included in this repository.
