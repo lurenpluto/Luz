@@ -12,6 +12,8 @@ import time
 import uuid
 from pathlib import Path
 
+from metadata import MetadataCancelled, MetadataError, fallback_metadata, read_metadata
+
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tiff", ".tif", ".heic", ".heif", ".avif"}
 
@@ -36,6 +38,8 @@ class Library:
         self.cache = self.data / "previews"
         self.cache.mkdir(exist_ok=True)
         self.ffmpeg = Path(ffmpeg).resolve(strict=True)
+        probe = self.ffmpeg.with_name('ffprobe' + self.ffmpeg.suffix)
+        self.ffprobe = probe if probe.is_file() else None
         self.cache_bytes = cache_bytes
         self.lock = threading.RLock()
         self.cache_lock = threading.RLock()
@@ -44,9 +48,12 @@ class Library:
         self.image_locks = [threading.Lock() for _ in range(64)]
         self.stop = threading.Event()
         self.tasks = {}
+        self.metadata_wake = threading.Event()
         self.host = platform.node() or "运行 Luz 的电脑"
         self._initialize(root)
         self.prune_cache()
+        self.metadata_thread = threading.Thread(target=self._metadata_worker, name='luz-metadata', daemon=True)
+        self.metadata_thread.start()
 
     @contextlib.contextmanager
     def db(self):
@@ -65,6 +72,12 @@ class Library:
                 row["name"] == "source_id" for row in db.execute("PRAGMA table_info(photos)"))
             if legacy:
                 backup = self.data / "library-v1-backup.sqlite"
+                if not backup.exists():
+                    with contextlib.closing(sqlite3.connect(backup)) as destination:
+                        db.backup(destination)
+            if not legacy and db.execute("PRAGMA table_info(photos)").fetchall() and not any(
+                    row["name"] == "timeline_at" for row in db.execute("PRAGMA table_info(photos)")):
+                backup = self.data / "library-v2-backup.sqlite"
                 if not backup.exists():
                     with contextlib.closing(sqlite3.connect(backup)) as destination:
                         db.backup(destination)
@@ -115,9 +128,103 @@ class Library:
                 db.execute("INSERT INTO sources(id,name,root,recursive,revision) VALUES (?,?,?,?,?)",
                            (uuid.uuid4().hex, "我的照片", str(photo_root), 1, time.time_ns()))
             db.execute("INSERT OR REPLACE INTO settings VALUES ('sources_initialized','1')")
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','2')")
+            self._initialize_metadata(db)
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','3')")
             db.execute("DELETE FROM settings WHERE key='root'")
             db.execute("UPDATE sources SET state='queued' WHERE state='scanning'")
+
+    def _initialize_metadata(self, db):
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(photos)")}
+        definitions = {
+            "timeline_at": "TEXT NOT NULL DEFAULT ''", "photo_date": "TEXT NOT NULL DEFAULT ''",
+            "date_source": "TEXT NOT NULL DEFAULT 'mtime'", "date_precision": "TEXT NOT NULL DEFAULT 'second'",
+            "captured_at": "TEXT", "width": "INTEGER", "height": "INTEGER", "rotation": "INTEGER",
+            "metadata_state": "TEXT NOT NULL DEFAULT 'pending'", "metadata_error": "TEXT NOT NULL DEFAULT ''",
+        }
+        for name, definition in definitions.items():
+            if name not in columns:
+                db.execute(f"ALTER TABLE photos ADD COLUMN {name} {definition}")
+        db.execute("""UPDATE photos SET
+            timeline_at=strftime('%Y-%m-%dT%H:%M:%f',mtime/1000000000.0,'unixepoch','localtime'),
+            photo_date=strftime('%Y-%m-%d',mtime/1000000000.0,'unixepoch','localtime')
+            WHERE timeline_at=''""")
+        db.execute("CREATE INDEX IF NOT EXISTS photos_timeline ON photos(timeline_at DESC,id DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS photos_source_timeline ON photos(source_id,timeline_at DESC,id DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS photos_metadata ON photos(source_id,metadata_state)")
+        db.execute("""CREATE INDEX IF NOT EXISTS photos_pending ON photos(source_id,timeline_at DESC,id)
+            WHERE metadata_state='pending'""")
+
+    def _metadata_worker(self):
+        while not self.stop.is_set():
+            self.metadata_wake.clear()
+            try:
+                with self.db() as db:
+                    sources = db.execute("""SELECT s.id FROM sources s WHERE s.state!='offline'
+                        AND EXISTS(SELECT 1 FROM photos p WHERE p.source_id=s.id AND p.metadata_state='pending')
+                        ORDER BY s.rowid""").fetchall()
+                if not sources:
+                    self.metadata_wake.wait(30)
+                    continue
+                for source in sources:
+                    if self.stop.is_set():
+                        return
+                    self._metadata_batch(source["id"])
+            except Exception as error:
+                print(f"Metadata indexing paused: {type(error).__name__}", flush=True)
+                self.stop.wait(1)
+
+    def _metadata_batch(self, source_id):
+        try:
+            source = self.source(source_id)
+        except SourceError:
+            return
+        with self.db() as db:
+            rows = db.execute("""SELECT * FROM photos WHERE source_id=? AND metadata_state='pending'
+                ORDER BY timeline_at DESC,id LIMIT 16""", (source_id,)).fetchall()
+        results, last_save = [], time.monotonic()
+        for row in rows:
+            if self.stop.is_set():
+                return
+            values = fallback_metadata(row["path"], Path(source["root"]).name, row["mtime"])
+            values.update(width=None, height=None, rotation=None, metadata_state="ready", metadata_error="")
+            try:
+                path = self.safe_path(row["path"], source_id)
+                before = path.stat()
+                if (before.st_size, before.st_mtime_ns) != (row["size"], row["mtime"]):
+                    raise MetadataError("file_changed")
+                values.update(read_metadata(path, self.ffprobe, self.stop))
+                after = path.stat()
+                if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                    raise MetadataError("file_changed")
+            except MetadataCancelled:
+                return
+            except SourceError:
+                return
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                if not Path(source["root"]).is_dir():
+                    self._update(source_id, state="offline", error="磁盘或目录暂不可用。", revision=time.time_ns())
+                    break
+                values = fallback_metadata(row["path"], Path(source["root"]).name, row["mtime"])
+                values.update(width=None, height=None, rotation=None, metadata_state="error",
+                              metadata_error=str(error) if isinstance(error, MetadataError) else "unreadable")
+            results.append((row, values))
+            if len(results) >= 4 or time.monotonic() - last_save >= .5:
+                self._save_metadata(source_id, results)
+                results.clear()
+                last_save = time.monotonic()
+        self._save_metadata(source_id, results)
+
+    def _save_metadata(self, source_id, results):
+        if not results or self.stop.is_set():
+            return
+        with self.lock, self.db() as db:
+            changed = 0
+            for row, values in results:
+                changed += db.execute("UPDATE photos SET " + ",".join(name + "=?" for name in values) +
+                    " WHERE id=? AND size=? AND mtime=? AND metadata_state='pending'",
+                    [*values.values(), row["id"], row["size"], row["mtime"]]).rowcount
+            if changed:
+                db.execute("UPDATE sources SET revision=? WHERE id=?", (time.time_ns(), source_id))
 
     def _separate(self, root):
         if root.is_relative_to(self.data) or self.data.is_relative_to(root):
@@ -156,7 +263,10 @@ class Library:
 
     def sources(self):
         with self.db() as db:
-            return [dict(row) for row in db.execute("""SELECT s.*,count(p.id) AS total
+            return [dict(row) for row in db.execute("""SELECT s.*,count(p.source_id) AS total,
+                coalesce(sum(p.metadata_state='pending'),0) AS metadata_pending,
+                coalesce(sum(p.metadata_state='ready'),0) AS metadata_ready,
+                coalesce(sum(p.metadata_state='error'),0) AS metadata_failed
                 FROM sources s LEFT JOIN photos p ON p.source_id=s.id GROUP BY s.id ORDER BY s.rowid""")]
 
     def add_source(self, path, name, recursive=True):
@@ -241,17 +351,30 @@ class Library:
         generation = str(time.time_ns())
         stack, batch, folders = [root], [], []
         scanned, errors = 0, 0
+        last_save = time.monotonic()
 
         def save():
+            nonlocal last_save
             with self.lock, self.db() as db:
                 if cancel.is_set() or self.stop.is_set() or not db.execute("SELECT id FROM sources WHERE id=?", (ident,)).fetchone():
                     return False
-                db.executemany("""INSERT INTO photos VALUES (?,?,?,?,?,?,?,?)
-                    ON CONFLICT(source_id,path) DO UPDATE SET size=excluded.size,mtime=excluded.mtime,generation=excluded.generation""", batch)
+                reset = "photos.size!=excluded.size OR photos.mtime!=excluded.mtime"
+                updates = ["size=excluded.size", "mtime=excluded.mtime", "generation=excluded.generation"]
+                for name in ("timeline_at", "photo_date", "date_source", "date_precision"):
+                    updates.append(f"{name}=CASE WHEN {reset} THEN excluded.{name} ELSE photos.{name} END")
+                for name in ("captured_at", "width", "height", "rotation"):
+                    updates.append(f"{name}=CASE WHEN {reset} THEN NULL ELSE photos.{name} END")
+                updates.append(f"metadata_state=CASE WHEN {reset} OR photos.metadata_state='error' THEN 'pending' ELSE photos.metadata_state END")
+                updates.append(f"metadata_error=CASE WHEN {reset} OR photos.metadata_state='error' THEN '' ELSE photos.metadata_error END")
+                db.executemany("""INSERT INTO photos(id,source_id,path,folder,name,size,mtime,generation,
+                    timeline_at,photo_date,date_source,date_precision) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(source_id,path) DO UPDATE SET """ + ",".join(updates), batch)
                 db.executemany("INSERT OR REPLACE INTO folders VALUES (?,?,?,?,?)", folders)
                 db.execute("UPDATE sources SET scanned=?,errors=?,revision=? WHERE id=?", (scanned, errors, time.time_ns(), ident))
             batch.clear()
             folders.clear()
+            last_save = time.monotonic()
+            self.metadata_wake.set()
             return True
 
         while stack and not cancel.is_set() and not self.stop.is_set():
@@ -275,9 +398,11 @@ class Library:
                             stat = entry.stat(follow_symlinks=False)
                             rel = path.relative_to(root).as_posix()
                             photo_id = hashlib.sha256(f"{ident}:{rel}".encode()).hexdigest()[:32]
-                            batch.append((photo_id, ident, rel, rel.rpartition("/")[0], entry.name, stat.st_size, stat.st_mtime_ns, generation))
+                            dates = fallback_metadata(rel, root.name, stat.st_mtime_ns)
+                            batch.append((photo_id, ident, rel, rel.rpartition("/")[0], entry.name, stat.st_size, stat.st_mtime_ns, generation,
+                                          dates["timeline_at"], dates["photo_date"], dates["date_source"], dates["date_precision"]))
                             scanned += 1
-                        if len(batch) >= 200 or len(folders) >= 200:
+                        if len(batch) >= 200 or len(folders) >= 200 or (batch and scanned == 1) or ((batch or folders) and time.monotonic() - last_save >= .25):
                             if not save():
                                 return
             except OSError:
@@ -320,12 +445,14 @@ class Library:
 
     def close(self):
         self.stop.set()
+        self.metadata_wake.set()
         with self.lock:
             tasks = list(self.tasks.values())
             for _, cancel in tasks:
                 cancel.set()
         for thread, _ in tasks:
             thread.join(timeout=5)
+        self.metadata_thread.join(timeout=10)
 
     def status(self, source_id=""):
         sources = self.sources()
@@ -334,6 +461,10 @@ class Library:
             raise SourceError("该照片来源已被移除。", 404)
         return {"sources": sources, "host": self.host, "total": sum(s["total"] for s in selected),
                 "all_total": sum(s["total"] for s in sources), "scanning": any(s["state"] in ("queued", "scanning") for s in selected),
+                "metadata": {"pending": sum(s["metadata_pending"] for s in selected),
+                             "ready": sum(s["metadata_ready"] for s in selected),
+                             "failed": sum(s["metadata_failed"] for s in selected)},
+                "indexing": any(s["metadata_pending"] and s["state"] != "offline" for s in selected),
                 "read_only": True, "revision": ":".join(f"{s['id']}:{s['revision']}" for s in selected)}
 
     def albums(self, parent, source_id=""):
@@ -347,7 +478,7 @@ class Library:
                 WHERE parent=? AND (?='' OR source_id=?) ORDER BY s.rowid,f.name COLLATE NOCASE LIMIT 2000""",
                                                    (parent, source_id, source_id))]
 
-    def photos(self, album, query, offset, order, source_id=""):
+    def _photo_filter(self, album, query, source_id, year="", month=""):
         where, args = [], []
         if source_id:
             self.source(source_id)
@@ -361,16 +492,60 @@ class Library:
         if query:
             where.append("p.path LIKE ? ESCAPE '\\'")
             args.append("%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-        clause = " WHERE " + " AND ".join(where) if where else ""
+        if year or month:
+            if not re.fullmatch(r"\d{4}", str(year)) or not 1 <= int(year) <= 9999:
+                raise SourceError("年份需要是有效的四位数年份。")
+            if month and (not re.fullmatch(r"\d{1,2}", str(month)) or not 1 <= int(month) <= 12):
+                raise SourceError("月份需要介于 1 和 12 之间。")
+            first = int(month) if month else 1
+            last = first + 1 if month else 13
+            where.append("p.timeline_at>=? AND p.timeline_at<?")
+            args.extend((f"{int(year):04d}-{first:02d}-01", f"{int(year):04d}-{last:02d}-01"))
+        return " WHERE " + " AND ".join(where) if where else "", args
+
+    def _revision(self, db, source_id):
+        rows = db.execute("SELECT id,revision FROM sources WHERE (?='' OR id=?) ORDER BY rowid", (source_id, source_id))
+        return ":".join(f"{row['id']}:{row['revision']}" for row in rows)
+
+    def photos(self, album, query, offset, order, source_id="", year="", month="", revision=""):
+        clause, args = self._photo_filter(album, query, source_id, year, month)
         sorting = {"name": "p.path COLLATE NOCASE,p.id", "newest": "p.mtime DESC,p.path,p.id",
-                   "oldest": "p.mtime,p.path,p.id"}.get(order, "p.path COLLATE NOCASE,p.id")
+                   "oldest": "p.mtime,p.path,p.id", "timeline": "p.timeline_at DESC,p.id DESC",
+                   "timeline_oldest": "p.timeline_at,p.id"}.get(order, "p.path COLLATE NOCASE,p.id")
         with self.db() as db:
+            db.execute("BEGIN")
+            current_revision = self._revision(db, source_id)
+            if revision and revision != current_revision:
+                raise SourceError("照片索引已更新，请重新加载当前月份。", 409)
             total = db.execute("SELECT count(*) FROM photos p" + clause, args).fetchone()[0]
-            rows = db.execute("""SELECT p.id,p.name,p.folder,p.size,p.mtime,p.source_id,s.name AS source_name,s.state AS source_state
+            rows = db.execute("""SELECT p.id,p.name,p.folder,p.size,p.mtime,p.source_id,s.name AS source_name,s.state AS source_state,
+                p.timeline_at,p.photo_date,p.date_source,p.date_precision,p.captured_at,p.width,p.height,p.rotation,
+                p.metadata_state,p.metadata_error
                 FROM photos p JOIN sources s ON s.id=p.source_id""" + clause + " ORDER BY " + sorting + " LIMIT 60 OFFSET ?",
                               [*args, offset]).fetchall()
-        return {"items": [dict(row) for row in rows], "total": total, "offset": offset,
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["aspect_ratio"] = row["width"] / row["height"] if row["width"] and row["height"] else None
+            items.append(item)
+        return {"items": items, "total": total, "offset": offset, "revision": current_revision,
                 "next": offset + len(rows) if offset + len(rows) < total else None}
+
+    def timeline(self, album="", query="", source_id="", year=""):
+        clause, args = self._photo_filter(album, query, source_id, year)
+        with self.db() as db:
+            db.execute("BEGIN")
+            revision = self._revision(db, source_id)
+            rows = db.execute("""SELECT substr(p.photo_date,1,7) AS month,count(*) AS count,
+                min(p.photo_date) AS first_date,max(p.photo_date) AS last_date,
+                sum(p.metadata_state='pending') AS pending,sum(p.metadata_state='error') AS failed
+                FROM photos p""" + clause + " GROUP BY month ORDER BY month DESC", args).fetchall()
+            scanning = bool(db.execute("""SELECT 1 FROM sources WHERE state IN ('queued','scanning')
+                AND (?='' OR id=?) LIMIT 1""", (source_id, source_id)).fetchone())
+        items = [dict(row) for row in rows]
+        pending = sum(row["pending"] for row in items)
+        return {"items": items, "total": sum(row["count"] for row in items), "pending": pending,
+                "failed": sum(row["failed"] for row in items), "partial": scanning or pending > 0, "revision": revision}
 
     def safe_path(self, relative, source_id):
         source = self.source(source_id)

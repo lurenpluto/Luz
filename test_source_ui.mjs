@@ -7,15 +7,17 @@ const source = readFileSync(new URL('web/app.js', import.meta.url), 'utf8').spli
 function app() {
   class Node {
     constructor(tag = '') { this.tagName = tag; this.children = []; this.dataset = {}; this.hidden = false; this.textContent = ''; this.classList = {toggle() {}}; }
+    setAttribute(name, value) { this[name] = value; }
+    removeAttribute(name) { delete this[name]; }
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; this.textContent = ''; }
   }
   const nodes = new Map();
   const get = id => { if (!nodes.has(id)) nodes.set(id, new Node()); return nodes.get(id); };
   const context = vm.createContext({
-    IntersectionObserver: class {},
+    IntersectionObserver: class {disconnect() {} observe() {}},
     document: {getElementById: get, createElement: tag => new Node(tag), createTextNode: text => ({textContent: text})},
-    location: {origin: 'http://localhost', href: 'http://localhost/photo-album/'}, URL,
+    location: {origin: 'http://localhost', href: 'http://localhost/photo-album/'}, URL, URLSearchParams,
   });
   vm.runInContext(source, context);
   return {context, get, run: code => vm.runInContext(code, context)};
@@ -98,4 +100,41 @@ test('an offline source outside the selected scope does not obscure a connected 
   const {run, get} = app();
   run("state.connected = true; state.source = 'one'; state.sources = " + JSON.stringify([item(), item('offline', {id: 'two'})]) + "; renderSourceNotice()");
   assert.equal(get('source-notice').hidden, true);
+});
+
+test('metadata backfill is visible without claiming a new directory scan', () => {
+  const {run, get} = app();
+  run("state.connected = true; state.sources = " + JSON.stringify([item('ready', {total: 40, metadata_pending: 30, metadata_ready: 10})]) + "; renderSourceNotice()");
+  assert.equal(get('source-notice').hidden, false);
+  assert.match(allText(get('source-notice')), /补齐照片日期和尺寸/);
+  assert.match(allText(get('source-notice')), /30 张/);
+  assert.match(allText(get('source-notice')), /可以继续浏览/);
+  assert.doesNotMatch(allText(get('source-notice')), /已发现 0 张/);
+});
+
+test('offline metadata queues retain the reconnect action', () => {
+  const {run, get, context} = app();
+  const offline = item('offline', {total: 40, metadata_pending: 30});
+  assert.equal(context.metadataBusy(offline), false);
+  run("state.connected = true; state.source = 'one'; state.sources = " + JSON.stringify([offline]) + "; renderSourceNotice()");
+  assert.match(allText(get('source-notice')), /重试连接/);
+  assert.doesNotMatch(allText(get('source-notice')), /补齐照片日期/);
+});
+
+test('timeline paging restarts safely when background indexing changes its revision', async () => {
+  const {run, context} = app();
+  const calls = [];
+  context.api = async path => {
+    calls.push(path);
+    if (calls.length === 1) throw Object.assign(new Error('Index changed'), {status: 409});
+    return {items: [], total: 0, next: null, revision: 'new'};
+  };
+  await run("state.ready=true; state.connected=true; state.offset=60; state.photoRevision='old'; state.sort='timeline'; refreshPhotos()");
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /offset=60/);
+  assert.match(calls[0], /revision=old/);
+  assert.match(calls[1], /offset=0/);
+  assert.doesNotMatch(calls[1], /revision=/);
+  assert.equal(run("state.photoRevision"), 'new');
+  assert.equal(run("state.photosError"), null);
 });

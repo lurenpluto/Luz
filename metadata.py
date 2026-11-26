@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import subprocess
+import time
+from pathlib import PurePosixPath
+
+
+DATE_PATTERNS = [
+    re.compile(r"(?<!\d)(\d{4})(\d{2})(\d{2})(?:[T_ -]?(\d{2})(\d{2})(\d{2}))?(?!\d)"),
+    re.compile(r"(?<!\d)(\d{4})[-._](\d{1,2})[-._](\d{1,2})(?!\d)(?:[T _.-](\d{2})[:._-](\d{2})[:._-](\d{2})(?!\d))?"),
+    re.compile(r"(?<!\d)(\d{4})年(\d{1,2})月(\d{1,2})日(?:[ T_](\d{2}):(\d{2}):(\d{2})(?!\d))?"),
+]
+
+
+class MetadataError(ValueError):
+    pass
+
+
+class MetadataCancelled(Exception):
+    pass
+
+
+def named_date(name):
+    matches = sorted((match for pattern in DATE_PATTERNS for match in pattern.finditer(name)),
+                     key=lambda match: (match.start(), -len(match[0])))
+    for match in matches:
+        try:
+            day = dt.date(*map(int, match.group(1, 2, 3)))
+        except ValueError:
+            continue
+        if match[4] is not None:
+            try:
+                return dt.datetime(day.year, day.month, day.day, *map(int, match.group(4, 5, 6)))
+            except ValueError:
+                pass
+        return day
+    return None
+
+
+def date_fields(value, source):
+    return {
+        "timeline_at": value.isoformat(),
+        "photo_date": value.date().isoformat() if isinstance(value, dt.datetime) else value.isoformat(),
+        "date_source": source,
+        "date_precision": "second" if isinstance(value, dt.datetime) else "day",
+        "captured_at": None,
+    }
+
+
+def fallback_metadata(relative, root_name, mtime):
+    path = PurePosixPath(relative)
+    value = named_date(path.stem)
+    if value is not None:
+        return date_fields(value, "filename")
+    for name in [parent.name for parent in path.parents if parent.name] + [root_name]:
+        value = named_date(name)
+        if value is not None:
+            return date_fields(value, "folder")
+    return date_fields(dt.datetime.fromtimestamp(mtime / 1_000_000_000), "mtime")
+
+
+def capture_date(tags):
+    raw = str(tags.get("datetimeoriginal", "")).strip().rstrip("\0")
+    match = re.fullmatch(r"(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?", raw)
+    if not match:
+        return None
+    try:
+        value = dt.datetime(*map(int, match.group(1, 2, 3, 4, 5, 6)))
+    except ValueError:
+        return None
+    fraction = str(tags.get("subsectimeoriginal", match[7] or "")).strip()
+    if fraction.isdigit():
+        value = value.replace(microsecond=int(fraction[:6].ljust(6, "0")))
+    offset = str(tags.get("offsettimeoriginal", tags.get("0x9011", ""))).strip()
+    if re.fullmatch(r"[+-]\d{2}:\d{2}", offset):
+        hours, minutes = map(int, offset[1:].split(":"))
+        if hours < 24 and minutes < 60:
+            delta = dt.timedelta(hours=hours, minutes=minutes) * (-1 if offset[0] == "-" else 1)
+            value = value.replace(tzinfo=dt.timezone(delta))
+    result = date_fields(value.replace(tzinfo=None), "exif")
+    result["captured_at"] = value.isoformat()
+    return result
+
+def parse_probe(payload):
+    frames = payload.get("frames", [])
+    streams = payload.get("streams", [])
+    frame = frames[0] if frames else {}
+    stream = streams[0] if streams else {}
+    width, height = int(frame.get("width", stream.get("width", 0))), int(frame.get("height", stream.get("height", 0)))
+    if not 0 < width <= 1_000_000 or not 0 < height <= 1_000_000:
+        raise MetadataError("invalid_dimensions")
+    tags = {}
+    for section in (payload.get("format", {}), stream, frame):
+        for key, value in section.get("tags", {}).items():
+            tags[key.rsplit("/", 1)[-1].lower()] = value
+    rotation = 0
+    for section in (stream, frame):
+        for side in section.get("side_data_list", []):
+            if "rotation" in side:
+                try:
+                    rotation = round(float(side["rotation"])) % 360
+                except (ValueError, OverflowError):
+                    pass
+    if rotation % 180 == 90:
+        width, height = height, width
+    result = {"width": width, "height": height, "rotation": rotation}
+    captured = capture_date(tags)
+    if captured:
+        result.update(captured)
+    return result
+
+
+def read_metadata(path, ffprobe, stop):
+    if ffprobe is None:
+        raise MetadataError("probe_unavailable")
+    command = [
+        str(ffprobe), "-v", "error", "-threads", "1", "-max_alloc", "134217728",
+        "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-read_intervals", "%+#1",
+        "-show_entries", "frame=width,height:frame_tags:frame_side_data=rotation:"
+        "stream=width,height:stream_tags:stream_side_data=rotation:format_tags",
+        "-of", "json", str(path),
+    ]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    started = time.monotonic()
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, creationflags=flags) as process:
+        while True:
+            try:
+                output, _ = process.communicate(timeout=.2)
+                break
+            except subprocess.TimeoutExpired:
+                if stop.is_set() or time.monotonic() - started >= 8:
+                    process.kill()
+                    process.communicate()
+                    if stop.is_set():
+                        raise MetadataCancelled()
+                    raise MetadataError("probe_timeout")
+        if stop.is_set():
+            raise MetadataCancelled()
+        if process.returncode:
+            raise MetadataError("probe_failed")
+    if len(output) > 2 * 1024 * 1024:
+        raise MetadataError("metadata_too_large")
+    try:
+        return parse_probe(json.loads(output))
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
+        raise MetadataError("invalid_metadata") from error

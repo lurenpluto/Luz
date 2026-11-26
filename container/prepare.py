@@ -20,7 +20,7 @@ def main():
     payload, meta = project / "payload", project / "dapp_meta"
     payload.mkdir(parents=True, exist_ok=True)
     meta.mkdir(exist_ok=True)
-    for name in ("server.py", "library.py", "LICENSE", "NOTICE"):
+    for name in ("server.py", "library.py", "metadata.py", "LICENSE", "NOTICE"):
         shutil.copy2(source / name, payload / name)
     shutil.copy2(source / "container" / "main.py", payload / "main.py")
     (payload / "web").mkdir(exist_ok=True)

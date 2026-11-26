@@ -23,7 +23,7 @@
   <div id="gallery-page">
     <section class="intro"><div><div id="breadcrumb" class="breadcrumb"></div><h1 id="heading">那些值得留住的时光</h1><p id="summary">正在连接你的照片库…</p></div><div class="library-total"><strong id="total">—</strong><span>张照片</span></div></section>
     <section id="source-notice" class="source-notice" aria-label="照片来源状态" hidden></section>
-    <section id="gallery-toolbar" class="toolbar" aria-label="浏览选项" hidden><label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索照片名或文件夹" aria-label="搜索照片名或文件夹" maxlength="200"></label><label class="sort">排序<select id="sort" aria-label="照片排序"><option value="name">按名称</option><option value="newest">修改时间：新到旧</option><option value="oldest">修改时间：旧到新</option></select></label></section>
+    <section id="gallery-toolbar" class="toolbar" aria-label="浏览选项" hidden><label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索照片名或文件夹" aria-label="搜索照片名或文件夹" maxlength="200"></label><label class="sort">排序<select id="sort" aria-label="照片排序"><option value="name">按名称</option><option value="timeline">照片时间：新到旧</option><option value="timeline_oldest">照片时间：旧到新</option><option value="newest">修改时间：新到旧</option><option value="oldest">修改时间：旧到新</option></select></label></section>
     <section id="subalbums" class="subalbums" aria-label="子文件夹"></section>
     <section id="message" role="status" hidden></section>
     <section id="grid" class="grid" aria-label="照片"></section>
@@ -67,6 +67,6 @@
   <div class="dialog-actions"><button id="cancel-remove" type="button">取消</button><button id="confirm-remove" type="button" class="danger">移除来源</button></div>
 </dialog>
 <dialog id="viewer" aria-label="查看照片"><div class="viewer-header"><div><strong id="photo-name"></strong><span id="photo-detail"></span></div><div class="viewer-actions"><a id="original" target="_blank" rel="noopener">打开原图</a><button id="close" class="icon-button" aria-label="关闭照片">✕</button></div></div><div class="viewer-stage"><button id="photo-prev" class="viewer-nav" aria-label="上一张照片">‹</button><div id="photo-container"><p id="photo-loading">正在读取照片…</p><img id="photo" alt=""></div><button id="photo-next" class="viewer-nav" aria-label="下一张照片">›</button></div><div id="photo-position" class="viewer-position"></div></dialog>
-<script src="app.js?v=0.2.0-ux1"></script>
+<script src="app.js?v=0.2.0-index1"></script>
 </body>
 </html>

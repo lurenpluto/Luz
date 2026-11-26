@@ -30,7 +30,7 @@ def main():
     target.mkdir(parents=True, exist_ok=True)
     data = target / "data"
     data.mkdir(exist_ok=True)
-    for name in ("server.py", "library.py", "run_service.py"):
+    for name in ("server.py", "library.py", "metadata.py", "run_service.py"):
         shutil.copy2(source / name, target / name)
     (target / "web").mkdir(exist_ok=True)
     for name in ("index.html", "app.js", "style.css", "icon.svg"):

@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const service = '/photo-album/';
 function savedSource() { try { return localStorage.getItem('luz.source') || ''; } catch { return ''; } }
-const state = {source: savedSource(), sources: [], host: '', album: '', query: '', sort: 'name', offset: 0, next: null, total: 0, items: [], selected: 0, request: 0, ready: false, revision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
+const state = {source: savedSource(), sources: [], host: '', album: '', query: '', sort: 'name', offset: 0, next: null, total: 0, items: [], selected: 0, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
 let activeImages = 0;
 const imageQueue = [];
 const observer = new IntersectionObserver((entries) => {
@@ -47,6 +47,7 @@ async function api(path, body) {
   if (!response.ok) {
     const error = new Error(data.error || '相册暂时无法连接，请稍后刷新。');
     error.sourceId = data.source_id;
+    error.status = response.status;
     throw error;
   }
   return data;
@@ -133,12 +134,18 @@ function renderGalleryState() {
   }
   $('message').append(button(empty.label, actions[empty.action], 'primary'));
 }
+function metadataBusy(source) {
+  return source.metadata_pending > 0 && source.state !== 'offline';
+}
+function metadataSummary(source) {
+  return '日期与尺寸：已整理 ' + (source.metadata_ready || 0).toLocaleString() + ' 张，' + (source.metadata_pending || 0).toLocaleString() + ' 张待处理。可以继续浏览。';
+}
 function renderSourceNotice() {
   const selected = state.sources.filter(source => !state.source || source.id === state.source);
   const unavailable = selected.filter(source => ['offline', 'error'].includes(source.state));
-  const busy = selected.filter(source => ['queued', 'scanning'].includes(source.state));
+  const busy = selected.filter(source => ['queued', 'scanning'].includes(source.state) || metadataBusy(source));
   const notice = $('source-notice');
-  const stamp = JSON.stringify([state.connected, state.source, selected.map(source => [source.id, source.state, source.scanned])]);
+  const stamp = JSON.stringify([state.connected, state.source, selected.map(source => [source.id, source.state, source.scanned, source.metadata_pending, source.metadata_ready])]);
   if (notice.dataset.stamp === stamp) return;
   notice.dataset.stamp = stamp;
   notice.hidden = !state.connected || (!unavailable.length && !busy.length);
@@ -147,7 +154,7 @@ function renderSourceNotice() {
   notice.classList.toggle('needs-attention', unavailable.length > 0);
   const copy = element('div');
   copy.append(element('strong', unavailable.length ? (state.source ? statusLabel(selected[0]) : unavailable.length + ' 个来源需要检查') : (state.source ? '正在整理这个来源' : busy.length + ' 个来源正在整理')));
-  copy.append(element('p', unavailable.length ? '已有照片记录和缓存预览会保留。检查磁盘连接后，可重试扫描。' + (busy.length ? '其他来源仍在后台扫描。' : '') : '已发现 ' + busy.reduce((sum, source) => sum + (source.state === 'scanning' ? source.scanned : 0), 0).toLocaleString() + ' 张照片，扫描会在后台继续。'));
+  copy.append(element('p', unavailable.length ? '已有照片记录和缓存预览会保留。检查磁盘连接后，可重试扫描。' + (busy.length ? '其他来源仍在后台扫描。' : '') : !busy.some(source => ['queued', 'scanning'].includes(source.state)) ? '正在补齐照片日期和尺寸，剩余 ' + busy.reduce((sum, source) => sum + (source.metadata_pending || 0), 0).toLocaleString() + ' 张。已有照片可以继续浏览，时间排序会逐步完善。' : '已发现 ' + busy.reduce((sum, source) => sum + (source.state === 'scanning' ? source.scanned : 0), 0).toLocaleString() + ' 张照片，扫描会在后台继续。'));
   notice.append(element('span', unavailable.length ? '!' : '◌', 'notice-symbol'), copy, button(state.source && unavailable.length ? '重试连接' : '查看来源', state.source && unavailable.length ? () => requestScan(state.source) : openSettings));
 }
 function feedback(text) {
@@ -182,6 +189,7 @@ function button(text, click, className = '') {
 function rememberSource() { try { localStorage.setItem('luz.source', state.source); } catch {} }
 function currentSource() { return state.sources.find((source) => source.id === state.source); }
 function statusLabel(source) {
+  if (source.state === 'ready' && metadataBusy(source)) return '整理照片信息';
   return {queued: '等待扫描', scanning: '扫描中', ready: '已连接', offline: '目录离线', error: '部分未完成'}[source.state] || '待检查';
 }
 function updateHeading() {
@@ -245,6 +253,7 @@ async function refreshPhotos() {
   state.loadingPhotos = true;
   renderGalleryState();
   const params = new URLSearchParams({source: state.source, album: state.album, q: state.query, sort: state.sort, offset: String(state.offset)});
+  if (state.offset && state.photoRevision && state.sort.startsWith('timeline')) params.set('revision', state.photoRevision);
   try {
     const result = await api('photos?' + params);
     if (request !== state.request) return;
@@ -253,6 +262,7 @@ async function refreshPhotos() {
       return refreshPhotos();
     }
     state.photosError = null;
+    state.photoRevision = result.revision;
     state.items = result.items;
     state.total = result.total;
     state.next = result.next;
@@ -285,7 +295,13 @@ async function refreshPhotos() {
     $('previous').disabled = state.offset === 0;
     $('next').disabled = result.next === null;
     $('page-info').textContent = result.total ? (state.offset + 1) + '–' + (state.offset + result.items.length) + ' / ' + result.total.toLocaleString() + ' 张' : '0 张照片';
-  } catch (error) { if (request === state.request) state.photosError = error; }
+  } catch (error) {
+    if (request === state.request && error.status === 409 && state.offset) {
+      state.offset = 0;
+      return refreshPhotos();
+    }
+    if (request === state.request) state.photosError = error;
+  }
   finally { if (request === state.request) { state.loadingPhotos = false; $('grid').removeAttribute('aria-busy'); renderGalleryState(); } }
 }
 function renderSources() {
@@ -295,7 +311,7 @@ function renderSources() {
   select.append(new Option('管理照片来源…', '__settings'));
   select.value = state.source;
   const unavailable = state.sources.filter(source => ['offline', 'error'].includes(source.state)).length;
-  const scanning = state.sources.filter(source => ['queued', 'scanning'].includes(source.state)).length;
+  const scanning = state.sources.filter(source => ['queued', 'scanning'].includes(source.state) || metadataBusy(source)).length;
   $('connection').textContent = state.sources.length ? state.sources.length + ' 个来源' + (scanning ? ' · 正在整理' : '') + (unavailable ? ' · 需要检查' : '') : '尚未添加来源';
   $('settings-host').textContent = '照片所在的电脑 · ' + state.host;
   $('settings-loading').hidden = true;
@@ -334,6 +350,8 @@ function renderSources() {
       const recent = source.last_scan ? new Date(source.last_scan * 1000).toLocaleString('zh-CN') : '尚未完成';
       card.append(element('p', '最近检查：' + recent, 'source-meta'));
     }
+    if (source.metadata_pending) card.append(element('p', metadataSummary(source), 'source-meta'));
+    if (source.metadata_failed) card.append(element('p', source.metadata_failed.toLocaleString() + ' 张照片未能读取完整信息，已保留可用日期。检查更新可重试。', 'source-warning'));
     if (source.error) card.append(element('p', source.error + ' 已有照片记录和缓存预览会保留。', 'source-warning'));
     else if (!busy && !source.total) card.append(element('p', '目录已连接，暂未发现支持的照片。可确认目录和子文件夹范围后检查更新。', 'source-empty-hint'));
     const actions = element('div', '', 'source-actions');
@@ -489,8 +507,10 @@ function showPhoto(index) {
   state.selected = Math.max(0, Math.min(index, state.items.length - 1));
   const item = state.items[state.selected];
   $('photo-name').textContent = item.name;
-  const modified = new Date(item.mtime / 1e6).toLocaleDateString('zh-CN');
-  $('photo-detail').textContent = `${item.source_name} · ${item.folder || '根目录'} · ${(item.size / 1024 / 1024).toFixed(1)} MB · 文件修改于 ${modified}`;
+  const labels = {exif: '拍摄时间', filename: '文件名日期', folder: '相册目录日期', mtime: '文件修改时间'};
+  const date = item.date_precision === 'day' ? item.photo_date : item.timeline_at?.replace('T', ' ');
+  const dimensions = item.width && item.height ? item.width + ' × ' + item.height : '尺寸待确认';
+  $('photo-detail').textContent = `${item.source_name} · ${item.folder || '根目录'} · ${(item.size / 1024 / 1024).toFixed(1)} MB · ${labels[item.date_source]} ${date} · ${dimensions}`;
   $('original').href = `${service}original/${item.id}`;
   $('photo-loading').textContent = '正在读取照片…';
   $('photo-loading').hidden = false;
@@ -628,4 +648,4 @@ $('photo-container').addEventListener('touchend', (event) => { if (touchStart !=
 renderPage();
 refreshStatus(true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });
-setInterval(() => { if (!document.hidden && (state.sources.some(source => ['queued', 'scanning'].includes(source.state)) || Date.now() - lastStatusCheck >= 15000)) refreshStatus(); }, 3000);
+setInterval(() => { if (!document.hidden && (state.sources.some(source => ['queued', 'scanning'].includes(source.state) || metadataBusy(source)) || Date.now() - lastStatusCheck >= 15000)) refreshStatus(); }, 3000);

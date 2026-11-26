@@ -145,9 +145,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.response(200, library.directories(value("path"), max(0, int(value("offset", "0")))))
             if path == "api/albums":
                 return self.response(200, {"items": library.albums(value("parent")[:2048], value("source"))})
+            if path == "api/timeline":
+                return self.response(200, library.timeline(value("album")[:2048], value("q")[:200], value("source"), value("year")))
             if path == "api/photos":
                 offset = max(0, min(int(value("offset", "0")), 10_000_000))
-                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source")))
+                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source"), value("year"), value("month"), value("revision")))
             match = re.fullmatch(r"(thumb|preview|original)/([0-9a-f]{32})", path)
             if match:
                 kind, ident = match.groups()
