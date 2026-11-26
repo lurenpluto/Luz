@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import hashlib
 import http.client
 import json
 import mimetypes
 import os
 import re
-import sqlite3
 import subprocess
 import threading
 import time
@@ -18,231 +16,21 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 
+from library import Library, SourceError
+
+
 BASE = "/photo-album/"
 WEB = Path(__file__).parent / "web"
-EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif"}
-
-
-def linked(path: Path) -> bool:
-    return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
-
-
-class Library:
-    def __init__(self, root: Path, data: Path, ffmpeg: Path, cache_bytes: int = 2 * 1024**3):
-        self.root = root.resolve(strict=True)
-        self.data = data.resolve()
-        if self.data.is_relative_to(self.root) or self.root.is_relative_to(self.data):
-            raise ValueError("The index/cache directory must be separate from the photo directory")
-        if not self.root.is_dir():
-            raise ValueError("Photo root is not a directory")
-        self.data.mkdir(parents=True, exist_ok=True)
-        self.cache = self.data / "previews"
-        self.cache.mkdir(exist_ok=True)
-        self.ffmpeg = ffmpeg.resolve(strict=True)
-        self.cache_bytes = cache_bytes
-        self.scan_lock = threading.Lock()
-        self.cache_lock = threading.Lock()
-        self.cached_bytes = 0
-        self.thumb_slots = threading.BoundedSemaphore(2)
-        self.image_locks = [threading.Lock() for _ in range(64)]
-        self.stop = threading.Event()
-        self.progress = {"scanning": False, "scanned": 0, "errors": 0, "last_scan": None}
-        with self.db() as db:
-            db.executescript("""
-                PRAGMA journal_mode=WAL;
-                CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS photos (
-                    id TEXT PRIMARY KEY, path TEXT UNIQUE NOT NULL, folder TEXT NOT NULL,
-                    name TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, generation TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS photos_folder ON photos(folder, path);
-                CREATE INDEX IF NOT EXISTS photos_mtime ON photos(mtime DESC, path);
-                CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY, parent TEXT NOT NULL, name TEXT NOT NULL);
-            """)
-            previous = db.execute("SELECT value FROM settings WHERE key='root'").fetchone()
-            if previous and previous[0] != str(self.root):
-                raise ValueError("This index belongs to a different photo root; choose a separate data directory")
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('root', ?)", (str(self.root),))
-        self.prune_cache()
-
-    @contextlib.contextmanager
-    def db(self):
-        db = sqlite3.connect(self.data / "library.sqlite", timeout=20)
-        db.row_factory = sqlite3.Row
-        try:
-            with db:
-                yield db
-        finally:
-            db.close()
-
-    def safe_path(self, relative: str) -> Path:
-        parts = relative.split("/")
-        if not relative or any(p in ("", ".", "..") or "\\" in p or ":" in p for p in parts):
-            raise ValueError("Invalid photo path")
-        current = self.root
-        for part in parts:
-            current = current / part
-            if linked(current):
-                raise PermissionError("Linked directories and files are not served")
-        real = current.resolve(strict=True)
-        if not real.is_relative_to(self.root) or not real.is_file():
-            raise PermissionError("Photo is outside the configured root")
-        return real
-
-    def scan(self):
-        if not self.scan_lock.acquire(blocking=False):
-            return
-        self.progress.update(scanning=True, scanned=0, errors=0)
-        generation = str(time.time_ns())
-        stack = [self.root]
-        batch = []
-        folders = []
-        try:
-            while stack and not self.stop.is_set():
-                folder = stack.pop()
-                try:
-                    if folder != self.root and linked(folder):
-                        continue
-                    with os.scandir(folder) as entries:
-                        for entry in entries:
-                            path = Path(entry.path)
-                            if entry.is_symlink() or linked(path):
-                                continue
-                            if entry.is_dir(follow_symlinks=False):
-                                rel = path.relative_to(self.root).as_posix()
-                                folders.append((rel, rel.rpartition("/")[0], entry.name))
-                                stack.append(path)
-                            elif entry.is_file(follow_symlinks=False) and path.suffix.lower() in EXTENSIONS:
-                                stat = entry.stat(follow_symlinks=False)
-                                rel = path.relative_to(self.root).as_posix()
-                                ident = hashlib.sha256(rel.encode("utf-8")).hexdigest()[:32]
-                                batch.append((ident, rel, rel.rpartition("/")[0], entry.name, stat.st_size, stat.st_mtime_ns, generation))
-                                self.progress["scanned"] += 1
-                            if len(batch) >= 200 or len(folders) >= 200:
-                                self.save_batch(batch, folders)
-                except OSError:
-                    self.progress["errors"] += 1
-            self.save_batch(batch, folders)
-            if not self.stop.is_set() and self.progress["errors"] == 0:
-                with self.db() as db:
-                    db.execute("DELETE FROM photos WHERE generation != ?", (generation,))
-                    db.execute("DELETE FROM folders WHERE path NOT IN (SELECT folder FROM photos) AND NOT EXISTS (SELECT 1 FROM photos WHERE substr(photos.folder,1,length(folders.path)+1)=folders.path||'/')")
-            self.progress["last_scan"] = int(time.time())
-        finally:
-            self.progress["scanning"] = False
-            self.scan_lock.release()
-
-    def save_batch(self, batch, folders):
-        with self.db() as db:
-            db.executemany("INSERT INTO photos VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET size=excluded.size,mtime=excluded.mtime,generation=excluded.generation", batch)
-            db.executemany("INSERT OR REPLACE INTO folders VALUES (?,?,?)", folders)
-        batch.clear()
-        folders.clear()
-
-    def background_scan(self):
-        while not self.stop.is_set():
-            try:
-                self.scan()
-            except Exception as error:
-                self.progress.update(scanning=False, errors=self.progress["errors"] + 1)
-                print(f"Index failed: {type(error).__name__}", flush=True)
-            self.stop.wait(1800)
-
-    def status(self):
-        with self.db() as db:
-            count = db.execute("SELECT count(*) FROM photos").fetchone()[0]
-            albums = db.execute("SELECT count(*) FROM folders WHERE parent='' ").fetchone()[0]
-        return {**self.progress, "total": count, "albums": albums, "root": str(self.root), "read_only": True}
-
-    def albums(self, parent: str):
-        with self.db() as db:
-            return [dict(row) for row in db.execute("SELECT path,name FROM folders WHERE parent=? ORDER BY name COLLATE NOCASE LIMIT 2000", (parent,))]
-
-    def photos(self, album: str, query: str, offset: int, order: str):
-        where = []
-        args = []
-        if album:
-            where.append("(folder=? OR substr(folder,1,?)=?)")
-            args.extend((album, len(album) + 1, album + "/"))
-        if query:
-            where.append("path LIKE ? ESCAPE '\\'")
-            args.append("%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-        clause = " WHERE " + " AND ".join(where) if where else ""
-        sorting = {"name": "path COLLATE NOCASE", "newest": "mtime DESC,path", "oldest": "mtime,path"}.get(order, "path COLLATE NOCASE")
-        with self.db() as db:
-            total = db.execute("SELECT count(*) FROM photos" + clause, args).fetchone()[0]
-            rows = db.execute("SELECT id,name,folder,size,mtime FROM photos" + clause + " ORDER BY " + sorting + " LIMIT 60 OFFSET ?", [*args, offset]).fetchall()
-        return {"items": [dict(row) for row in rows], "total": total, "offset": offset, "next": offset + len(rows) if offset + len(rows) < total else None}
-
-    def photo(self, ident: str):
-        if not re.fullmatch(r"[0-9a-f]{32}", ident):
-            raise FileNotFoundError()
-        with self.db() as db:
-            row = db.execute("SELECT * FROM photos WHERE id=?", (ident,)).fetchone()
-        if not row:
-            raise FileNotFoundError()
-        return row, self.safe_path(row["path"])
-
-    def preview(self, ident: str, large: bool):
-        row, source = self.photo(ident)
-        stat = source.stat()
-        size = 1920 if large else 480
-        key = hashlib.sha256(f"{ident}:{stat.st_size}:{stat.st_mtime_ns}:{size}:v1".encode()).hexdigest()
-        target = self.cache / (key + ".jpg")
-        with self.image_locks[int(key[:4], 16) % len(self.image_locks)]:
-            if target.exists():
-                stat = target.stat()
-                os.utime(target, ns=(time.time_ns(), stat.st_mtime_ns))
-                return target
-            if not self.thumb_slots.acquire(timeout=25):
-                raise TimeoutError("Preview service busy; retry shortly")
-            temporary = self.cache / (key + ".tmp.jpg")
-            try:
-                command = [str(self.ffmpeg), "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1", "-i", str(source), "-vf", f"scale={size}:{size}:force_original_aspect_ratio=decrease", "-frames:v", "1", "-q:v", "4", "-threads", "1", "-update", "1", "-y", str(temporary)]
-                result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=45, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                if result.returncode or not temporary.is_file():
-                    raise ValueError("This image cannot be previewed by the installed converter")
-                if source.stat().st_mtime_ns != stat.st_mtime_ns:
-                    raise ValueError("Photo changed while previewing; refresh and retry")
-                temporary.replace(target)
-                with self.cache_lock:
-                    self.cached_bytes += target.stat().st_size
-                    over_budget = self.cached_bytes > self.cache_bytes
-                if over_budget:
-                    self.prune_cache()
-                return target
-            finally:
-                temporary.unlink(missing_ok=True)
-                self.thumb_slots.release()
-
-    def prune_cache(self):
-        with self.cache_lock:
-            files = []
-            for path in self.cache.glob("*.jpg"):
-                if re.fullmatch(r"[0-9a-f]{64}\.jpg", path.name):
-                    try:
-                        stat = path.stat()
-                        files.append((stat.st_atime_ns, stat.st_size, path))
-                    except OSError:
-                        pass
-            used = sum(entry[1] for entry in files)
-            target_bytes = int(self.cache_bytes * 0.9) if used > self.cache_bytes else self.cache_bytes
-            for _, size, path in sorted(files):
-                if used <= target_bytes:
-                    break
-                try:
-                    path.unlink()
-                    used -= size
-                except OSError:
-                    pass
-            self.cached_bytes = used
 
 
 class BuckyAuth:
-    def __init__(self, owner: str, endpoint: str):
+    def __init__(self, owner: str, endpoint: str, host_gateway: str | None = None):
         self.owner = owner
         self.endpoint = urlsplit(endpoint)
-        if self.endpoint.scheme != "http" or self.endpoint.hostname not in ("127.0.0.1", "localhost"):
+        allowed_hosts = {"127.0.0.1", "localhost"}
+        if host_gateway in {"host.wslc.internal", "host.docker.internal"}:
+            allowed_hosts.add(host_gateway)
+        if self.endpoint.scheme != "http" or self.endpoint.hostname not in allowed_hosts:
             raise ValueError("Identity verification must use the local Control Panel")
         self.cache = {}
         self.lock = threading.Lock()
@@ -288,7 +76,7 @@ class AlbumServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "PhotoAlbum/0.1"
+    server_version = "Luz/0.2"
 
     def log_message(self, format, *args):
         pass
@@ -320,6 +108,15 @@ class Handler(BaseHTTPRequestHandler):
                 token = ""
         return self.server.auth.allowed(token)
 
+    def login_required(self, host):
+        error = {"error": "请先使用相册所有者的 BuckyOS 账号登录"}
+        if self.server.zone_host:
+            zone = self.server.zone_host
+            destination = "https://" + (host if host not in ("127.0.0.1", "localhost") else zone)
+            destination += "/" if host == "photo-album." + zone else BASE
+            error["login_url"] = "https://sys." + zone + "/login?" + urlencode({"redirect_url": destination})
+        return self.response(401, error)
+
     def do_HEAD(self):
         self.do_GET()
 
@@ -338,23 +135,19 @@ class Handler(BaseHTTPRequestHandler):
                 content_type = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}[file.suffix]
                 return self.response(200, file.read_bytes(), content_type)
             if not self.authorized():
-                error = {"error": "请先使用相册所有者的 BuckyOS 账号登录"}
-                if self.server.zone_host:
-                    zone = self.server.zone_host
-                    destination = "https://" + (host if host not in ("127.0.0.1", "localhost") else zone)
-                    destination += "/" if host == "photo-album." + zone else BASE
-                    error["login_url"] = "https://sys." + zone + "/login?" + urlencode({"redirect_url": destination})
-                return self.response(401, error)
+                return self.login_required(host)
             params = parse_qs(target.query)
             value = lambda name, default="": params.get(name, [default])[0]
             library = self.server.library
             if path == "api/status":
-                return self.response(200, library.status())
+                return self.response(200, library.status(value("source")))
+            if path == "api/directories":
+                return self.response(200, library.directories(value("path"), max(0, int(value("offset", "0")))))
             if path == "api/albums":
-                return self.response(200, {"items": library.albums(value("parent")[:2048])})
+                return self.response(200, {"items": library.albums(value("parent")[:2048], value("source"))})
             if path == "api/photos":
                 offset = max(0, min(int(value("offset", "0")), 10_000_000))
-                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name")))
+                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source")))
             match = re.fullmatch(r"(thumb|preview|original)/([0-9a-f]{32})", path)
             if match:
                 kind, ident = match.groups()
@@ -366,8 +159,10 @@ class Handler(BaseHTTPRequestHandler):
                     content_type = "image/jpeg"
                 return self.file_response(file, content_type)
             self.response(404, {"error": "Not found"})
+        except SourceError as error:
+            self.response(error.status, {"error": str(error), "source_id": error.source_id})
         except (FileNotFoundError, PermissionError):
-            self.response(404, {"error": "照片已移动、不可读，或位于授权目录之外"})
+            self.response(404, {"error": "照片已移动、不可读，或位于来源目录之外"})
         except (ValueError, OSError, subprocess.SubprocessError, TimeoutError) as error:
             if isinstance(error, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
                 return
@@ -419,16 +214,63 @@ class Handler(BaseHTTPRequestHandler):
                 length -= len(data)
 
     def do_POST(self):
-        self.response(405, {"error": "相册只读，不提供上传、修改或删除接口"})
+        try:
+            host = urlsplit("//" + self.headers.get("Host", ""))
+            if host.hostname not in self.server.hosts:
+                return self.response(403, {"error": "Unknown host"})
+            path = urlsplit(self.path).path
+            if path != BASE + "api/sources" and not re.fullmatch(re.escape(BASE) + r"api/sources/[0-9a-f]{32}/(rename|scan|remove)", path):
+                return self.read_only()
+            if not self.authorized():
+                return self.login_required(host.hostname)
+            origin = self.headers.get("Origin")
+            if origin:
+                parsed = urlsplit(origin)
+                if parsed.scheme != ("http" if host.hostname in ("127.0.0.1", "localhost") else "https") or parsed.netloc != host.netloc:
+                    return self.response(403, {"error": "请从 Luz 页面管理照片来源。"})
+            elif not self.headers.get("Authorization", "").startswith("Bearer "):
+                return self.response(403, {"error": "缺少请求来源。"})
+            if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                return self.response(403, {"error": "请从 Luz 页面管理照片来源。"})
+            if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+                return self.response(415, {"error": "请求需要使用 JSON。"})
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 8192:
+                return self.response(413, {"error": "请求内容为空或过大。"})
+            payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict):
+                raise SourceError("请求内容格式无效。")
+            library = self.server.library
+            if path == BASE + "api/sources":
+                if set(payload) - {"path", "name", "recursive"}:
+                    raise SourceError("来源配置包含未知字段。")
+                return self.response(201, library.add_source(payload.get("path"), payload.get("name"), payload.get("recursive", True)))
+            ident, action = path.split("/")[-2:]
+            if set(payload) - ({"name"} if action == "rename" else set()):
+                raise SourceError("请求包含未知字段。")
+            if action == "rename":
+                return self.response(200, library.rename_source(ident, payload.get("name")))
+            if action == "scan":
+                return self.response(202, library.request_scan(ident))
+            return self.response(200, library.remove_source(ident))
+        except SourceError as error:
+            self.response(error.status, {"error": str(error), "source_id": error.source_id})
+        except (ValueError, UnicodeError):
+            self.response(400, {"error": "请求内容格式无效。"})
+        except OSError:
+            self.response(422, {"error": "暂时无法读取目录，请检查磁盘和访问权限。"})
 
-    do_PUT = do_POST
-    do_PATCH = do_POST
-    do_DELETE = do_POST
+    def read_only(self):
+        self.response(405, {"error": "原照片只读，不提供上传、修改或删除接口。"})
+
+    do_PUT = read_only
+    do_PATCH = read_only
+    do_DELETE = read_only
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--root", type=Path)
     parser.add_argument("--data-dir", type=Path, default=Path(__file__).parent / ".local")
     parser.add_argument("--ffmpeg", type=Path, required=True)
     parser.add_argument("--owner", required=True)
@@ -446,7 +288,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        library.stop.set()
+        library.close()
         server.server_close()
 
 

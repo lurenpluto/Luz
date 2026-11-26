@@ -1,6 +1,6 @@
 [project]
 name = "luz-photo-album"
-version = "0.1.4"
+version = "0.2.0"
 description = "Luz: a read-only photo gallery for BuckyOS that keeps originals in place."
 readme = "README.md"
 requires-python = ">=3.12"

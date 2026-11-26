@@ -1,11 +1,13 @@
 # Luz 开发约定
 
 - Luz 是独立仓库。BuckyOS 是运行时平台和联调对象；不依赖同级 BuckyOS 源码，不修改已安装系统或用户照片来完成普通开发任务。
-- 当前版本是 0.1.4，单目录只读相册。多来源与设置页尚未实现。保留原图位置，不增加写入、移动或删除原图的接口。
+- 当前版本是 0.2.0，包含设置页与多照片来源。保留原图位置，不增加写入、移动或删除原图的接口。
+- 来源、索引、扫描与缓存逻辑在 `library.py`，HTTP/鉴权在 `server.py`；旧单来源 SQLite 首次启动时自动备份并迁移，保留照片 ID。移除最后一个来源后不得根据旧启动参数自动重新添加。
 - Web 源码在 `web/`，Python 后台与 Windows 启动/安装脚本在根目录，AppDoc/PIKG 输入在 `dapp_meta/`。保持脚本相对路径可独立工作。
 - `dapp_meta/app.json` 是应用身份与发行版本的依据。发布时同步 `pyproject.toml` 与 `dapp_meta/pikg.json`；资源查询参数仅在对应资源变化时更新。Git 仓库名 Luz 不改变现有 `photo-album` 包名、DID 或路由。
 - Python 3.12+，仅标准库；前端无包依赖。新增依赖先确认。GitHub Git 源码依赖显式指定 `main` 分支。
 - 本机路径、账号运行配置、会话、日志、索引和预览缓存放在忽略的 `.local/` 或已安装运行目录；示例使用占位值。不要提交 `dapp_dist/`、原照片或私人联调备份。
+- `container/` 是独立 script PIKG 试验入口与打包脚本；正式部署仍为 native。Windows 挂载验收阻塞见 `container/VALIDATION.md`，不得用直接 WSLC 测试冒充平台安装通过。
 - 后台是 Windows 用户进程，目录与只读检查由应用执行，不宣称具有操作系统沙箱或 BuckyOS 目录授权隔离。
 - 修改协议/鉴权/安装步骤时检查 README 与 BUCKYOS_TEST_NOTES；BuckyOS 系统问题在上游修复，不复制系统源码到本仓库。
 - 验证使用临时图片和测试身份；FFmpeg 与 gateway 用 `PHOTO_TEST_FFMPEG` / `PHOTO_TEST_GATEWAY` 显式指定，或从 PATH 查找。缺工具时测试会跳过，必须如实报告。
@@ -13,9 +15,9 @@
 在仓库根目录执行：
 
 ```powershell
-python -m unittest -v test_server test_gateway
+python -m unittest -v test_server test_gateway test_sources test_container
 node --check web/app.js
-node --test test_session.mjs
+node --test test_session.mjs test_source_ui.mjs
 buckyos pikg build ./dapp_meta
 buckyos pikg pack ./dapp_dist
 ```

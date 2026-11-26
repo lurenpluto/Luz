@@ -61,6 +61,7 @@ class AlbumTests(unittest.TestCase):
         self.before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in self.root.rglob("*") if p.is_file()}
         self.library = Library(self.root, self.base / "index", self.ffmpeg)
         self.library.scan()
+        self.source_id = self.library.sources()[0]["id"]
         auth = BuckyAuth("owner", f"http://127.0.0.1:{self.identity.server_port}/kapi/control-panel")
         self.server = AlbumServer(("127.0.0.1", 0), self.library, auth, ["127.0.0.1"])
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -68,6 +69,7 @@ class AlbumTests(unittest.TestCase):
     def tearDown(self):
         self.server.shutdown()
         self.server.server_close()
+        self.library.close()
         self.temp.cleanup()
 
     def request(self, path, token="owner", method="GET", extra=None):
@@ -92,7 +94,7 @@ class AlbumTests(unittest.TestCase):
     def test_index_pagination_search_and_unicode(self):
         self.assertEqual(self.library.status()["total"], 2)
         self.assertEqual(self.library.albums("")[0]["name"], "旅行")
-        self.assertEqual(self.library.photos("旅行", "", 0, "name")["total"], 1)
+        self.assertEqual(self.library.photos("旅行", "", 0, "name", self.source_id)["total"], 1)
         self.assertEqual(self.library.photos("", "%", 0, "name")["total"], 0)
         self.assertEqual(self.library.photos("", "北京", 0, "name")["total"], 1)
         for i in range(65):
@@ -126,7 +128,7 @@ class AlbumTests(unittest.TestCase):
     def test_paths_and_cache_are_separate(self):
         for path in ("../secret.jpg", "C:/secret.jpg", "旅行/../../secret.jpg", "旅行\\secret.jpg"):
             with self.assertRaises((ValueError, PermissionError, FileNotFoundError)):
-                self.library.safe_path(path)
+                self.library.safe_path(path, self.source_id)
         with self.assertRaises(ValueError):
             Library(self.root, self.root / "cache", self.ffmpeg)
         outside = self.base / "outside.bmp"
@@ -138,7 +140,7 @@ class AlbumTests(unittest.TestCase):
         self.library.scan()
         self.assertEqual(self.library.status()["total"], 2)
         with self.assertRaises(PermissionError):
-            self.library.safe_path("link.bmp")
+            self.library.safe_path("link.bmp", self.source_id)
 
 
 if __name__ == "__main__":

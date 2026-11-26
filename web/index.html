@@ -1,24 +1,72 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#20343b"><meta name="description" content="Luz · 记忆拾光，把光装进相框，珍藏自己的照片与回忆。"><title>Luz · 记忆拾光</title><link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.3"><link rel="stylesheet" href="style.css?v=0.1.3"></head>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#20343b"><meta name="description" content="Luz · 记忆拾光，把光装进相框，珍藏自己的照片与回忆。">
+<title>Luz · 记忆拾光</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.2.0-ux1">
+</head>
 <body>
 <aside id="sidebar">
-  <a class="brand" href="./" aria-label="Luz · 记忆拾光，返回全部照片"><img src="icon.svg?v=0.1.3" alt="" width="44" height="44"><span>Luz<small>记忆拾光</small></span></a>
+  <a id="brand" class="brand" href="./" aria-label="Luz · 记忆拾光，返回全部照片"><img src="icon.svg?v=0.1.4" alt="" width="44" height="44"><span>Luz<small>记忆拾光</small></span></a>
   <button id="all" class="nav-all selected"><span>▦</span> 全部照片 <span id="sidebar-count" class="count">—</span></button>
   <div class="sidebar-label">按文件夹浏览</div>
   <nav id="albums" aria-label="相册文件夹"></nav>
   <div class="sidebar-footer"><span class="read-only">只读相册</span><p>照片留在原来的位置<br>浏览不会修改原文件</p></div>
 </aside>
 <main>
-  <header><button id="menu" class="icon-button" aria-label="展开或收起相册">☰</button><span class="eyebrow"><b>Luz</b> <span>把光装进相框</span></span><div class="header-right"><span id="connection">连接相册中</span><button id="refresh" class="icon-button" aria-label="刷新相册">↻</button></div></header>
-  <section class="intro"><div><div id="breadcrumb" class="breadcrumb"></div><h1 id="heading">那些值得留住的时光</h1><p id="summary">正在连接你的照片库…</p></div><div class="library-total"><strong id="total">—</strong><span>张照片</span></div></section>
-  <section class="toolbar" aria-label="浏览选项"><label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索照片名或文件夹" aria-label="搜索照片名或文件夹" maxlength="200"></label><label class="sort">排序<select id="sort" aria-label="照片排序"><option value="name">按名称</option><option value="newest">修改时间：新到旧</option><option value="oldest">修改时间：旧到新</option></select></label></section>
-  <section id="subalbums" class="subalbums" aria-label="子文件夹"></section>
-  <section id="message" role="status" hidden></section>
-  <section id="grid" class="grid" aria-label="照片"></section>
-  <footer class="pagination"><span id="page-info"></span><div><button id="previous" disabled>上一页</button><button id="next" disabled>下一页</button></div></footer>
-  <div id="source" class="source"></div>
+  <header>
+    <button id="menu" class="icon-button" aria-label="展开或收起相册">☰</button>
+    <label class="source-selector"><span class="sr-only">照片来源</span><select id="source-select" aria-label="照片来源"><option value="">全部照片来源</option></select></label>
+    <div class="header-right"><button id="connection" class="connection" title="管理照片来源">连接相册中</button><button id="refresh" class="icon-button" aria-label="刷新页面">↻</button><button id="settings-button" class="settings-button" aria-label="设置" aria-pressed="false">⚙ <span>设置</span></button></div>
+  </header>
+  <div id="gallery-page">
+    <section class="intro"><div><div id="breadcrumb" class="breadcrumb"></div><h1 id="heading">那些值得留住的时光</h1><p id="summary">正在连接你的照片库…</p></div><div class="library-total"><strong id="total">—</strong><span>张照片</span></div></section>
+    <section id="source-notice" class="source-notice" aria-label="照片来源状态" hidden></section>
+    <section id="gallery-toolbar" class="toolbar" aria-label="浏览选项" hidden><label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索照片名或文件夹" aria-label="搜索照片名或文件夹" maxlength="200"></label><label class="sort">排序<select id="sort" aria-label="照片排序"><option value="name">按名称</option><option value="newest">修改时间：新到旧</option><option value="oldest">修改时间：旧到新</option></select></label></section>
+    <section id="subalbums" class="subalbums" aria-label="子文件夹"></section>
+    <section id="message" role="status" hidden></section>
+    <section id="grid" class="grid" aria-label="照片"></section>
+    <footer id="pagination" class="pagination" hidden><span id="page-info"></span><div><button id="previous" disabled>上一页</button><button id="next" disabled>下一页</button></div></footer>
+    <div id="source" class="source"></div>
+  </div>
+  <section id="settings-page" hidden aria-labelledby="settings-title">
+    <button id="back-gallery" class="back-button">返回照片</button>
+    <div class="settings-intro"><div><p class="eyebrow">LUZ / 设置</p><h1 id="settings-title">照片来源</h1><p id="settings-host" class="muted">管理运行 Luz 的电脑上的照片目录。</p></div><button id="add-source" class="primary" disabled>＋ 添加来源</button></div>
+    <div id="settings-note" class="settings-note"><span class="note-symbol">▱</span><div><strong>原地收藏，轻松浏览</strong><p>连接多个照片目录，在一个地方重温回忆。原照片保留原位，Luz 只建立索引和预览缓存。</p></div></div>
+    <div id="settings-stats" class="settings-stats" hidden><div><strong id="settings-source-count">0</strong><span>照片来源</span></div><div><strong id="settings-photo-count">0</strong><span>已收录照片</span></div><div><strong id="settings-attention-count">0</strong><span id="settings-attention-label">需要检查</span></div></div>
+    <div id="settings-feedback" class="feedback" role="status" hidden></div>
+    <p id="settings-loading" class="loading-copy" role="status">正在读取照片来源…</p>
+    <div id="settings-error" class="notice error" role="alert" hidden></div>
+    <div id="sources-list" class="sources-list"></div>
+    <div id="sources-empty" class="sources-empty" hidden><img src="icon.svg?v=0.1.4" alt="" width="64" height="64"><h2>给回忆一个入口</h2><p>选一个照片文件夹，剩下的交给 Luz。<br>原图留在原位，手机和电脑都能浏览。</p><ol class="onboarding-steps"><li><b>01</b> 选择电脑上的目录</li><li><b>02</b> Luz 自动整理照片</li><li><b>03</b> 随时回来重温</li></ol><button id="add-first-source" class="primary" disabled>添加照片来源</button></div>
+    <p class="settings-footnote">移除来源只会移除 Luz 中的关联、索引和预览缓存，原照片始终留在你的磁盘上。</p>
+  </section>
 </main>
+<dialog id="source-dialog" class="form-dialog" aria-labelledby="source-dialog-title">
+  <form id="source-form"><fieldset id="source-fields">
+    <p class="eyebrow">LUZ / 照片来源</p><h2 id="source-dialog-title">添加照片来源</h2><p id="source-host" class="muted"></p>
+    <div id="path-fields"><label for="source-path">选择照片所在的文件夹</label><div class="path-input"><input id="source-path" required maxlength="4096" placeholder="例如 G:\Photos" aria-describedby="source-path-hint" autocomplete="off"><button id="browse-source" type="button">浏览目录</button></div><p id="source-path-hint" class="field-hint">选择运行 Luz 的电脑上的目录，也可以粘贴完整路径。无需上传照片。</p></div>
+    <section id="browse-panel" class="browse-panel" hidden aria-label="选择照片目录">
+      <div class="browser-tools"><button id="directory-drives" type="button">磁盘列表</button><button id="directory-up" type="button">上一级</button></div>
+      <p id="directory-location" class="directory-location"></p><p id="browse-error" class="notice error" role="alert" hidden></p>
+      <div id="directories" class="directories"></div><p id="directory-note" class="field-hint" hidden></p><button id="directory-more" type="button" hidden>加载更多目录</button>
+      <button id="use-directory" type="button" class="primary" disabled>选择这个文件夹</button>
+    </section>
+    <label for="source-name">给这份回忆起个名字</label><input id="source-name" required maxlength="80" placeholder="例如 家庭照片、旅行日记" aria-describedby="source-name-hint" autocomplete="off"><p id="source-name-hint" class="field-hint">默认使用文件夹名称，可以随时修改。</p>
+    <label id="recursive-field" class="checkbox-label"><input id="source-recursive" type="checkbox" checked>包含子文件夹</label>
+    <p id="source-import-hint" class="form-hint">添加后自动寻找照片，数量较多时可以稍后回来。Luz 不会移动、修改或删除原图。</p>
+    <div id="source-error" class="notice error" role="alert" hidden></div>
+    <div class="dialog-actions"><button id="cancel-source" type="button">取消</button><button id="save-source" type="submit" class="primary">添加来源</button></div>
+  </fieldset></form>
+</dialog>
+<dialog id="remove-dialog" class="form-dialog" aria-labelledby="remove-title">
+  <h2 id="remove-title">移除照片来源？</h2><p class="form-hint">Luz 将停止扫描并移除该来源的照片记录，清理对应的索引和预览缓存。</p>
+  <p id="remove-path" class="remove-path"></p><p id="remove-count" class="form-hint"></p><p><strong>这个目录中的原照片不会被修改或删除。</strong></p>
+  <p id="remove-error" class="notice error" role="alert" hidden></p>
+  <div class="dialog-actions"><button id="cancel-remove" type="button">取消</button><button id="confirm-remove" type="button" class="danger">移除来源</button></div>
+</dialog>
 <dialog id="viewer" aria-label="查看照片"><div class="viewer-header"><div><strong id="photo-name"></strong><span id="photo-detail"></span></div><div class="viewer-actions"><a id="original" target="_blank" rel="noopener">打开原图</a><button id="close" class="icon-button" aria-label="关闭照片">✕</button></div></div><div class="viewer-stage"><button id="photo-prev" class="viewer-nav" aria-label="上一张照片">‹</button><div id="photo-container"><p id="photo-loading">正在读取照片…</p><img id="photo" alt=""></div><button id="photo-next" class="viewer-nav" aria-label="下一张照片">›</button></div><div id="photo-position" class="viewer-position"></div></dialog>
-<script src="app.js"></script>
-</body></html>
+<script src="app.js?v=0.2.0-ux1"></script>
+</body>
+</html>

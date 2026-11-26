@@ -11,7 +11,7 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--buckyos-root", type=Path, required=True)
-    parser.add_argument("--photo-root", type=Path, required=True)
+    parser.add_argument("--photo-root", type=Path)
     parser.add_argument("--owner", required=True)
     parser.add_argument("--zone-host", required=True)
     parser.add_argument("--autostart", action="store_true")
@@ -20,17 +20,17 @@ def main():
         parser.error("This installer is for Windows")
     source = Path(__file__).resolve().parent
     buckyos = args.buckyos_root.resolve(strict=True)
-    photos = args.photo_root.resolve(strict=True)
+    photos = args.photo_root.resolve(strict=True) if args.photo_root else None
     target = buckyos / "local" / "photo-album"
     ffmpeg = buckyos / "tools" / "store" / "ext-core" / "conda" / "Library" / "bin" / "ffmpeg.exe"
-    if not ffmpeg.is_file() or not photos.is_dir():
+    if not ffmpeg.is_file() or (photos is not None and not photos.is_dir()):
         parser.error("The photo directory and installed FFmpeg are required")
-    if target.resolve().is_relative_to(photos) or photos.is_relative_to(target.resolve()):
+    if photos is not None and (target.resolve().is_relative_to(photos) or photos.is_relative_to(target.resolve())):
         parser.error("Runtime/cache must be separate from the photo directory")
     target.mkdir(parents=True, exist_ok=True)
     data = target / "data"
     data.mkdir(exist_ok=True)
-    for name in ("server.py", "run_service.py"):
+    for name in ("server.py", "library.py", "run_service.py"):
         shutil.copy2(source / name, target / name)
     (target / "web").mkdir(exist_ok=True)
     for name in ("index.html", "app.js", "style.css", "icon.svg"):
@@ -39,7 +39,7 @@ def main():
     if source_db.exists() and not (data / "library.sqlite").exists():
         with sqlite3.connect(source_db) as original, sqlite3.connect(data / "library.sqlite") as installed:
             original.backup(installed)
-    (target / "service.json").write_text(json.dumps({"photo_root": str(photos), "owner": args.owner, "zone_host": args.zone_host, "ffmpeg": str(ffmpeg)}, ensure_ascii=False, indent=2), encoding="utf-8")
+    (target / "service.json").write_text(json.dumps({"photo_root": str(photos) if photos else None, "owner": args.owner, "zone_host": args.zone_host, "ffmpeg": str(ffmpeg)}, ensure_ascii=False, indent=2), encoding="utf-8")
     python = Path(sys.executable).with_name("pythonw.exe")
     if not python.is_file():
         parser.error("pythonw.exe is required for the background service")

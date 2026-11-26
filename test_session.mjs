@@ -71,3 +71,30 @@ test('network errors during refresh keep the login response', async () => {
   });
   await assert.rejects(api('photos'), (error) => error.login === 'https://sys.test/login');
 });
+
+test('source changes preserve JSON payload through one session refresh', async () => {
+  const calls = [];
+  const api = client(async (url, options) => {
+    calls.push({url, options});
+    return response(calls.length === 1 ? 401 : 200, {id: 'source'});
+  });
+  const payload = {path: 'E:/Photos', name: '照片', recursive: false};
+  assert.equal((await api('sources', payload)).id, 'source');
+  assert.equal(calls.length, 3);
+  for (const call of [calls[0], calls[2]]) {
+    assert.equal(call.options.method, 'POST');
+    assert.equal(call.options.headers['Content-Type'], 'application/json');
+    assert.equal(call.options.credentials, 'same-origin');
+    assert.deepEqual(JSON.parse(call.options.body), payload);
+  }
+});
+test('overlap errors retain the existing source destination', async () => {
+  const api = client(async () => response(409, {error: '目录重叠', source_id: 'existing'}));
+  await assert.rejects(api('sources', {path: 'E:/Photos', name: '照片'}), error => error.message === '目录重叠' && error.sourceId === 'existing');
+});
+test('failed mutation is not retried after a network error', async () => {
+  let calls = 0;
+  const api = client(async () => { calls++; throw new Error('offline'); });
+  await assert.rejects(api('sources/remove', {}), /offline/);
+  assert.equal(calls, 1);
+});

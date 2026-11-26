@@ -2,10 +2,13 @@
 
 把光装进相框。Luz 是运行在 BuckyOS 上的个人只读照片相册：原照片留在磁盘原位置，后台建立索引，浏览时按需生成预览。
 
-源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.1.4**，支持一个照片目录；多照片来源与设置页尚未实现。
+源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.2.0**，支持多个照片目录与来源管理设置页。
 
 ## 当前功能
 
+- 在设置中添加、重命名、检查更新和移除照片来源，可浏览运行 Luz 的电脑上的目录。
+- 全部来源汇总浏览或切换单个来源，选择在当前浏览器中记忆；来源配置在设备之间共享。
+- 来源独立扫描，磁盘离线或部分目录不可读时保留未确认的索引和已有预览。
 - 按文件夹浏览，按照片名或文件夹搜索，按名称或文件修改时间排序，分页加载。
 - 索引 JPEG、PNG、WebP、GIF、BMP、TIFF、HEIC/HEIF、AVIF；实际预览格式取决于 FFmpeg 解码能力。
 - 缩略图 480px、大图预览 1920px，最多两个并发转换任务，预览缓存上限约 2 GiB。
@@ -19,14 +22,29 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `server.py` | 文件扫描、SQLite 索引、预览缓存、HTTP 接口与身份验证 |
+| `library.py` | 来源管理、索引迁移、文件扫描、预览缓存与目录浏览 |
+| `server.py` | HTTP 接口、身份验证和来源管理请求校验 |
 | `web/` | 原生 HTML/CSS/JS 与 SVG 品牌图标 |
 | `start.ps1` | 前台开发启动入口 |
 | `install_host.py`、`run_service.py` | Windows 后台安装与启动 |
 | `gateway.json` | BuckyOS 网关接入规则 |
 | `dapp_meta/` | AppDoc 与 PIKG 打包配置 |
-| `test_server.py`、`test_gateway.py`、`test_session.mjs` | 后台、网关规则和会话测试 |
+| `test_server.py`、`test_sources.py`、`test_gateway.py`、`test_session.mjs`、`test_source_ui.mjs` | 后台、网关规则和会话测试 |
 | `.local/`、`dapp_dist/` | 本机开发数据与打包产物，均不提交 |
+
+## 照片来源与设置
+
+顶部“照片来源”切换全部或单个来源；搜索、文件夹和数量随之切换，分页回到第一页，搜索词和排序保留。设置页可通过右上角“设置”或选择器中的“管理照片来源…”打开。设置页汇总来源数、已收录照片数及需要检查/正在整理的来源，来源卡片显示各自状态。
+
+添加来源时，填写完整路径或点击“浏览…”选择目录，设置显示名称及是否包含子文件夹。目录浏览始终发生在运行 Luz 的电脑上，在手机访问时也不会打开手机文件选择器。选择或粘贴路径后自动建议文件夹名称；手动修改过的名称不会被后续路径选择覆盖。加入后显示确认反馈并立即后台索引，发现照片后即可浏览。重复目录和父子目录重叠会被拒绝，并提供前往已有来源的入口。提交期间表单暂时锁定，避免重复操作。
+
+来源卡片提供浏览照片、检查更新/重试连接、编辑名称和移除。当前编辑只修改名称；更换目录通过添加新来源、移除旧来源完成。刷新页面只更新视图，“检查更新”才主动发起磁盘扫描。最多两个来源同时扫描，扫描中的来源重复请求不会创建第二个扫描任务。
+
+移除前会显示目录和确认说明。移除会取消扫描并删除该来源的活动索引，回收对应预览缓存，不删除或修改原照片；正在使用的缓存文件会在后续清理时回收。移除当前来源后选择器回到全部来源，移除最后一个后显示添加入口。
+
+目录离线时标记“目录不可用”，保留已有计数与缓存预览；未缓存的预览和原图会提示暂不可用。磁盘重新连接后点击“重试连接”。访问失败的扫描不会把未确认的记录当作已删除照片。全部来源视图也会提示离线或未完成的来源，不必逐个切换才发现问题。
+
+首次连接中、尚未添加来源、等待/正在扫描、扫描完成但没有照片、搜索无结果和目录离线分别显示对应说明与后续操作。扫描只显示已发现数量，不推测百分比或剩余时间。后台连接失败时显示重新连接入口，不把失败当作空图库。手机布局将来源操作排列为两列，支持窄屏目录选择与确认；状态未变化时保留提示和按钮，避免轮询打断键盘操作。
 
 ## 环境与依赖
 
@@ -54,9 +72,15 @@ $env:BUCKYOS_ROOT = 'C:\buckyos'
 ./start.ps1 -PhotoRoot 'E:\Photos' -Owner 'your-owner' -ZoneHost 'your-zone.example.com'
 ```
 
+首次运行可以省略 `-PhotoRoot`，登录后从设置页添加来源；提供时仅用于首次初始化。
+
 `start.ps1` 从 `BUCKYOS_ROOT` 读取安装位置，也可显式传入 `-BuckyOSRoot`；缺省为 `C:\buckyos`。开发索引和缓存放在仓库的 `.local/`，必须与原照片目录分离。
 
 默认监听 `127.0.0.1:47831`。如果已安装的 Luz 后台正在使用此端口，不要同时启动第二个实例。单独启动前端文件服务器不能验证真实 BuckyOS 登录；正常浏览需要配置下述网关并建立有效会话。
+
+## 容器交付试验
+
+完整前后端单包的构建与验证见 [容器交付](container/README.md)。Windows 的安装挂载校验存在已复现阻塞，当前仍使用下述 native 部署流程，不能把试验包视为已完成图库接入的发行版本。
 
 ## 安装到 BuckyOS
 
@@ -69,6 +93,8 @@ $env:BUCKYOS_ROOT = 'C:\buckyos'
 ```powershell
 python install_host.py --buckyos-root $env:BUCKYOS_ROOT --photo-root 'E:\Photos' --owner 'your-owner' --zone-host 'your-zone.example.com' --autostart
 ```
+
+`--photo-root` 可以省略，创建空照片库后从设置中添加来源。已有来源保存在 SQLite 中，重新安装时不会用此参数覆盖它们。
 
 安装器将代码复制到 `<BUCKYOS_ROOT>\local\photo-album\`，在那里保存 `service.json`、日志、索引和缓存；不复制原照片。如果开发索引存在且目标索引尚不存在，会使用 SQLite backup 复制索引。
 
@@ -96,16 +122,16 @@ $buckyosCli = Join-Path $env:BUCKYOS_ROOT 'bin\buckyos.cmd'
 
 从其他源码目录复制来的 `dapp_dist/` 含有旧路径的构建归属记录，CLI 会拒绝覆盖。请先将旧产物备份到 `.local/`，再重新构建；无需修改应用源码或构建归属记录。
 
-产物为 `dapp_dist/photo-album-0.1.4.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
+产物为 `dapp_dist/photo-album-0.2.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
 
-仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album` 与版本 0.1.4，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
+仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.2.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
 
 安装到目标 Zone：
 
 ```powershell
 New-Item -ItemType Directory -Force ./.local | Out-Null
-& $buckyosCli app fetch ./dapp_dist/photo-album-0.1.4.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.1.4.pikg --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli app fetch ./dapp_dist/photo-album-0.2.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.2.0.pikg --plan ./.local/install-plan.json --policy local-developer
 ```
 
 根据目标 Zone 的安装策略确认实际计划。升级前重新生成计划，不复用旧包的计划。安装后从 BuckyOS 应用列表打开 Luz，或访问 `https://photo-album.<zone>/`。
@@ -114,6 +140,14 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 
 核对进程命令行后停止该后台，移除当前用户注册表 `Software\Microsoft\Windows\CurrentVersion\Run` 中的 `BuckyOS Photo Album` 项，并从网关配置移除 `photo_album` 规则。宿主运行目录和静态 App 分别清理。不要操作原照片目录。
 
+## 从 0.1.4 升级
+
+升级需同步更新宿主后台和静态 Web App：先停止原后台，通过安装器复制 `server.py`、`library.py`、`run_service.py` 与 Web 文件，再安装新的 PIKG。两部分需使用同一版本；本仓库的构建与测试不会自动执行这些安装操作。
+
+首次读取旧索引时，在同一数据目录生成 `library-v1-backup.sqlite`，随后以事务迁移来源、照片和文件夹表。旧目录成为“我的照片”，照片 ID 与已生成的预览继续可用，原图不搬动。迁移需要额外空间保存索引备份和新增数据库索引；备份不包含原照片。
+
+来源管理不再由启动参数决定：即使旧 `service.json` 仍有 `photo_root`，移除来源后重启也不会自动重新添加。升级后停止服务再处理回滚；不能直接用 0.1.4 后台打开新索引。恢复旧版本时应使用旧索引备份，并留存升级后的数据库。备份单独保留，不随设置中的移除来源操作删除。
+
 ## 测试
 
 测试使用临时图片和模拟身份服务，不连接真实照片库、不使用 owner 登录凭据。FFmpeg 与 gateway 需要真实可执行文件：
@@ -121,14 +155,14 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 ```powershell
 $env:PHOTO_TEST_FFMPEG = Join-Path $env:BUCKYOS_ROOT 'tools\store\ext-core\conda\Library\bin\ffmpeg.exe'
 $env:PHOTO_TEST_GATEWAY = Join-Path $env:BUCKYOS_ROOT 'bin\cyfs-gateway\cyfs_gateway.exe'
-python -m unittest -v test_server test_gateway
+python -m unittest -v test_server test_gateway test_sources test_container
 node --check web/app.js
-node --test test_session.mjs
+node --test test_session.mjs test_source_ui.mjs
 ```
 
 未指定环境变量时，测试尝试从 PATH 查找 `ffmpeg` 和 `cyfs_gateway`。缺少工具会跳过相应用例；跳过不代表验证通过。测试临时 HTTP 服务需要本机 loopback 监听权限。
 
-覆盖身份拒绝、目录边界、中文路径、分页与搜索、真实图片转换、原图未修改、Range/ETag、写请求拒绝、网关路由隔离及会话续期。真实 Zone SSO、浏览器交接与跨设备访问需要单独联调。
+覆盖旧索引迁移、来源增删与重命名、重启恢复、离线缓存、扫描取消、同名文件与跨来源分页、同源管理请求、身份拒绝、目录边界、中文路径、分页与搜索、真实图片转换、原图未修改、Range/ETag、写请求拒绝、网关路由隔离及会话续期。前端状态测试覆盖连接中与失败、首次使用、扫描与空目录、来源离线、搜索及子文件夹范围。真实 Zone SSO、浏览器交接与跨设备访问需要单独联调。
 
 ## 身份与权限边界
 
@@ -136,7 +170,9 @@ node --test test_session.mjs
 
 桌面与相册使用独立域名 Cookie；桌面启动由系统交接会话，相册 API 返回 401 时前端通过同源 `/sso_refresh` 续期并重试一次。首次直接打开相册域名可能需要登录。
 
-宿主后台以启动它的 Windows 身份运行，直接读取磁盘。当前“只读”和目录边界由应用代码执行，没有配置系统级沙箱或 BuckyOS 目录 ACL 隔离。AppDoc 的空 `permissions` 数组不限制这个独立宿主进程的 Windows 权限。
+宿主后台以启动它的 Windows 身份运行，直接读取磁盘。新增来源管理只改变应用自己的配置和索引；POST 请求要求 owner 身份、JSON 内容以及同源校验。原图接口仍拒绝写入。
+
+当前“只读”和目录边界由应用代码执行，没有配置系统级沙箱或 BuckyOS 目录 ACL 隔离。AppDoc 的空 `permissions` 数组不限制这个独立宿主进程的 Windows 权限。
 
 ## 许可证
 

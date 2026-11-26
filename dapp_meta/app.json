@@ -2,7 +2,7 @@
   "schema_version": 1,
   "did": "did:bns:photo-album.lurenpluto-x",
   "name": "photo-album",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "owner": "did:bns:lurenpluto-x",
   "author": "did:bns:lurenpluto-x",
   "show_name": "Luz",
