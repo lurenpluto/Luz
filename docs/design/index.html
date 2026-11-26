@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Luz 页面设计预览</title><link rel="icon" href="assets/luz.svg"><link rel="stylesheet" href="review.css"></head>
+<body>
+<header class="review-bar">
+  <div class="review-title"><img src="assets/luz.svg" alt="" width="28" height="28"><div><b>Luz · 页面设计</b><span>第一步 / 示例图库</span></div></div>
+  <div class="device-switch" aria-label="预览设备"><button data-device="desktop" aria-pressed="true">PC 浏览器</button><button data-device="window" aria-pressed="false">应用窗口</button><button data-device="mobile" aria-pressed="false">手机浏览器</button></div>
+  <div class="review-actions"><button id="notes-open">设计说明</button><a id="standalone" href="prototype.html" target="_blank" rel="noopener">独立打开 ↗</a></div>
+</header>
+<div class="review-controls"><nav aria-label="设计页面"><button data-route="photos" class="selected">照片时间轴</button><button data-route="albums">相册首页</button><button data-route="collection/thailand">旅行合集</button></nav><label>状态 <select id="scenario"><option value="normal">正常图库</option><option value="empty">首次使用</option><option value="scanning">扫描中</option><option value="offline">部分来源离线</option></select></label></div>
+<main class="review-stage" id="stage"><div id="device-frame" class="device-frame desktop"><iframe id="preview" src="prototype.html#photos" title="Luz 交互设计稿"></iframe></div></main>
+<footer class="review-footer"><span id="viewport-label">自适应桌面布局</span><span>示例照片用于布局演示 · 原图库与运行中的 Luz 不受影响</span></footer>
+<dialog id="notes"><div class="notes-top"><h1>这份设计里，可以体验什么</h1><button id="notes-close" aria-label="关闭设计说明">✕</button></div><div class="notes-content">
+<p class="lead">用同一套网页适配 PC 浏览器、BuckyOS 应用窗口和手机浏览器，先确定浏览体验，再接入真实数据。</p>
+<section><h2>照片，沿着日期流动</h2><p>日期从新到旧，同一天内按时间倒序。横竖照片以等高行混排，最后一行不强行拉满。桌面右侧年月栏可直接跳转，手机用常驻的浮动年月按钮打开选择面板，长距离浏览时也能随时跳转。</p></section>
+<section><h2>相册，按活动组织</h2><p>默认“按活动”展开年份目录；“春节 · 泰国之行”仍作为合集保留。进入合集能浏览子相册、当前目录的散片，也能查看合集全部照片。“按年份”可切回年份入口。</p></section>
+<section><h2>同一套内容，三种空间</h2><p>PC 固定左侧导航；较窄应用窗口缩小边距；手机改为底部主导航，年月和照片来源使用面板。大图支持键盘左右切换与手机滑动。</p></section>
+<section><h2>确定下来的日期规则</h2><p>拍摄时间 → 文件名中的明确日期 → 最近相册目录中的明确日期 → 文件修改时间。照片信息会标明日期来源；只有日期时不虚构时分秒。</p></section>
+<section><h2>本轮范围</h2><p>页面、导航、筛选、年月定位、合集层级、大图、收藏及状态均为可点击的示例交互。收藏只影响此预览会话；没有连接 native 后台，也没有实现 EXIF 扫描、生产级虚拟列表或真实收藏存储。</p><p>示例照片来自公开图库，与相册名称、地点和时间没有真实对应关系。<a href="asset-sources.json" target="_blank" rel="noopener">查看素材来源</a>。</p></section>
+<section><h2>建议重点看</h2><ol><li>照片密度与横竖混排是否舒服。</li><li>年月定位在桌面和手机上是否容易找到。</li><li>年份展开后，相册首页是否清晰；合集是否仍有完整的事件感。</li><li>从合集进入相册、大图后返回的位置是否符合预期。</li></ol></section>
+</div></dialog>
+<script src="review.js"></script>
+</body></html>

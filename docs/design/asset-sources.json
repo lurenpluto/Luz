@@ -1,0 +1,85 @@
+{
+  "purpose": "Public sample imagery for the Luz design prototype. Album titles, locations and dates are fictitious and do not describe these photographs.",
+  "retrieved": "2026-11-27",
+  "provider": "https://picsum.photos/",
+  "license": "https://unsplash.com/license",
+  "images": [
+    {
+      "file": "assets/1015.jpg",
+      "author": "Alexey Topolyanskiy",
+      "source": "https://unsplash.com/photos/-oWyJoSqBRM",
+      "metadata": "https://picsum.photos/id/1015/info"
+    },
+    {
+      "file": "assets/1016.jpg",
+      "author": "Philippe Wuyts",
+      "source": "https://unsplash.com/photos/_h7aBovKia4",
+      "metadata": "https://picsum.photos/id/1016/info"
+    },
+    {
+      "file": "assets/1018.jpg",
+      "author": "Andrew Ridley",
+      "source": "https://unsplash.com/photos/Kt5hRENuotI",
+      "metadata": "https://picsum.photos/id/1018/info"
+    },
+    {
+      "file": "assets/1025.jpg",
+      "author": "Matthew Wiebe",
+      "source": "https://unsplash.com/photos/U5rMrSI7Pn4",
+      "metadata": "https://picsum.photos/id/1025/info"
+    },
+    {
+      "file": "assets/1035.jpg",
+      "author": "Jared Erondu",
+      "source": "https://unsplash.com/photos/j4PaE7E2_Ws",
+      "metadata": "https://picsum.photos/id/1035/info"
+    },
+    {
+      "file": "assets/1036.jpg",
+      "author": "Wolfgang Lutz",
+      "source": "https://unsplash.com/photos/yOujaSETXlo",
+      "metadata": "https://picsum.photos/id/1036/info"
+    },
+    {
+      "file": "assets/1039.jpg",
+      "author": "Andrew Coelho",
+      "source": "https://unsplash.com/photos/VB-w_3dnyvI",
+      "metadata": "https://picsum.photos/id/1039/info"
+    },
+    {
+      "file": "assets/1043.jpg",
+      "author": "Christian Joudrey",
+      "source": "https://unsplash.com/photos/mWRR1xj95hg",
+      "metadata": "https://picsum.photos/id/1043/info"
+    },
+    {
+      "file": "assets/1050.jpg",
+      "author": "Joseph Barrientos",
+      "source": "https://unsplash.com/photos/xcC5ozHk_N8",
+      "metadata": "https://picsum.photos/id/1050/info"
+    },
+    {
+      "file": "assets/1057.jpg",
+      "author": "Stefan Kunze",
+      "source": "https://unsplash.com/photos/_SmZSuZwkHg",
+      "metadata": "https://picsum.photos/id/1057/info"
+    },
+    {
+      "file": "assets/1060.jpg",
+      "author": "Karl Fredrickson",
+      "source": "https://unsplash.com/photos/TYIzeCiZ_60",
+      "metadata": "https://picsum.photos/id/1060/info"
+    },
+    {
+      "file": "assets/1067.jpg",
+      "author": "Kevin Young",
+      "source": "https://unsplash.com/photos/-icmOdYWXuQ",
+      "metadata": "https://picsum.photos/id/1067/info"
+    }
+  ],
+  "logo": {
+    "file": "assets/luz.svg",
+    "source": "../../web/icon.svg",
+    "note": "Existing Luz project logo."
+  }
+}
