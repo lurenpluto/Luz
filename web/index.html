@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#20343b"><meta name="description" content="Luz · 记忆拾光，把光装进相框，珍藏自己的照片与回忆。">
 <title>Luz · 记忆拾光</title>
-<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.4.0">
+<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.6.0">
 </head>
 <body>
 <aside id="sidebar">
@@ -101,12 +101,28 @@
   </form>
 </dialog>
 <dialog id="month-dialog" class="form-dialog month-dialog" aria-labelledby="month-title"><div class="month-dialog-heading"><h2 id="month-title">跳转到一段时光</h2><button id="close-month" class="icon-button" aria-label="关闭年月选择">✕</button></div><p class="muted">只显示当前来源与搜索范围内的月份</p><div id="month-options"></div></dialog>
-<dialog id="viewer" aria-label="查看照片"><div class="viewer-header"><div><strong id="photo-name"></strong><span id="photo-detail"></span></div><div class="viewer-actions"><button id="favorite-photo" aria-pressed="false" aria-label="收藏照片" title="收藏或取消收藏（F）">☆ 收藏</button><button id="original" aria-pressed="false">查看原图</button><a id="download-original" download>下载原图</a><button id="close" class="icon-button" aria-label="关闭照片">✕</button></div></div><div class="viewer-stage"><button id="photo-prev" class="viewer-nav" aria-label="上一张照片">‹</button><div id="photo-container"><p id="photo-loading">正在读取照片…</p><img id="photo" alt=""></div><button id="photo-next" class="viewer-nav" aria-label="下一张照片">›</button></div><div id="original-message" class="viewer-feedback" role="status" hidden></div><div id="favorite-message" class="viewer-feedback" role="status" aria-live="polite"></div><div id="photo-position" class="viewer-position"></div></dialog>
-<dialog id="shortcuts-dialog" class="form-dialog" aria-labelledby="shortcuts-title"><div class="month-dialog-heading"><h2 id="shortcuts-title">慢慢看，轻松逛</h2><button id="close-shortcuts" class="icon-button" aria-label="关闭键盘说明">✕</button></div><dl class="shortcuts-list"><dt>方向键</dt><dd>在卡片之间移动；适应窗口时左右切换；原尺寸时平移查看</dd><dt>Enter / 空格</dt><dd>打开当前卡片或操作按钮</dd><dt>F</dt><dd>在大图中收藏或取消收藏</dd><dt>/</dt><dd>进入当前页面的搜索框</dd><dt>Esc</dt><dd>关闭大图、弹窗或手机侧栏</dd><dt>?</dt><dd>打开这份键盘说明</dd></dl><p class="muted">手机在适应窗口时左右轻扫切换，原尺寸时滑动查看细节。收藏随照片目录保存；迁移和备份目录时请包含 .album。</p></dialog>
+<dialog id="viewer" aria-label="查看照片"><div class="viewer-header"><div><strong id="photo-name"></strong><span id="photo-detail"></span></div><div class="viewer-actions"><button id="photo-info" title="照片信息（I）" disabled>照片信息</button><button id="favorite-photo" aria-pressed="false" aria-label="收藏照片" title="收藏或取消收藏（F）">☆ 收藏</button><button id="original" aria-pressed="false">查看原图</button><a id="download-original" download>下载原图</a><button id="close" class="icon-button" aria-label="关闭照片">✕</button></div></div><div class="viewer-stage"><button id="photo-prev" class="viewer-nav" aria-label="上一张照片">‹</button><div id="photo-container"><p id="photo-loading">正在读取照片…</p><img id="photo" alt=""></div><button id="photo-next" class="viewer-nav" aria-label="下一张照片">›</button></div><div id="original-message" class="viewer-feedback" role="status" hidden></div><div id="favorite-message" class="viewer-feedback" role="status" aria-live="polite"></div><div id="photo-position" class="viewer-position"></div></dialog>
+<dialog id="photo-info-dialog" class="form-dialog photo-info-dialog" aria-labelledby="photo-info-heading">
+  <form id="photo-info-form">
+    <p class="eyebrow">LUZ / 照片信息</p><h2 id="photo-info-heading">给这一刻留些文字</h2>
+    <p id="photo-info-filename" class="muted photo-info-filename"></p>
+    <fieldset id="photo-info-fields" disabled>
+      <label for="photo-info-title">标题</label><input id="photo-info-title" maxlength="300" placeholder="给这张照片起个名字" autocomplete="off">
+      <div class="photo-info-columns"><div><label for="photo-info-description">说明</label><textarea id="photo-info-description" rows="4" maxlength="10000" placeholder="记下当时的故事、地点或心情"></textarea>
+      </div><div><label for="photo-info-tags">标签</label><textarea id="photo-info-tags" rows="4" aria-describedby="photo-info-tags-hint" placeholder="旅行&#10;家人&#10;落日"></textarea>
+      <p id="photo-info-tags-hint" class="field-hint">每行一个标签，最多 100 个；标签中的逗号会完整保留。</p></div></div>
+    </fieldset>
+    <div class="photo-info-note"><strong>文字跟着照片走</strong><p>这些信息保存在照片旁的 XMP 文件中，不修改原图。分享照片目录时，这些文字也会一同分享。</p><p id="photo-info-storage"></p></div>
+    <p id="photo-info-status" class="field-hint" role="status"></p><p id="photo-info-error" class="notice error" role="alert" hidden></p>
+    <div class="dialog-actions"><button id="photo-info-reload" type="button" hidden>重新读取并放弃草稿</button><button id="photo-info-close" type="button">关闭</button><button id="photo-info-save" type="submit" class="primary" disabled>保存照片信息</button></div>
+  </form>
+</dialog>
+<dialog id="shortcuts-dialog" class="form-dialog" aria-labelledby="shortcuts-title"><div class="month-dialog-heading"><h2 id="shortcuts-title">慢慢看，轻松逛</h2><button id="close-shortcuts" class="icon-button" aria-label="关闭键盘说明">✕</button></div><dl class="shortcuts-list"><dt>方向键</dt><dd>在卡片之间移动；适应窗口时左右切换；原尺寸时平移查看</dd><dt>Enter / 空格</dt><dd>打开当前卡片或操作按钮</dd><dt>I</dt><dd>在大图中打开照片信息</dd><dt>F</dt><dd>在大图中收藏或取消收藏</dd><dt>/</dt><dd>进入当前页面的搜索框</dd><dt>Esc</dt><dd>关闭大图、弹窗或手机侧栏</dd><dt>?</dt><dd>打开这份键盘说明</dd></dl><p class="muted">手机在适应窗口时左右轻扫切换，原尺寸时滑动查看细节。收藏随照片目录保存；迁移和备份目录时请包含 .album。</p></dialog>
 <script src="favorites.js?v=0.5.0"></script>
 <script src="timeline.js?v=0.3.0"></script>
 <script src="albums.js?v=0.4.0"></script>
 <script src="album-editor.js?v=0.4.0"></script>
-<script src="app.js?v=0.5.0"></script>
+<script src="photo-editor.js?v=0.6.0"></script>
+<script src="app.js?v=0.6.0"></script>
 </body>
 </html>

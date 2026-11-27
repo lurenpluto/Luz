@@ -471,7 +471,7 @@ class PayloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             (root / "container").mkdir()
-            for filename in ("server.py", "library.py", "metadata.py", "album_catalog.py", "album_store.py", "portable_favorites.py", "LICENSE", "NOTICE"):
+            for filename in ("server.py", "library.py", "metadata.py", "album_catalog.py", "album_store.py", "portable_favorites.py", "xmp_store.py", "LICENSE", "NOTICE"):
                 shutil.copy2(source / filename, root / filename)
             shutil.copytree(source / "web", root / "web")
             for filename in ("main.py", "prepare.py"):

@@ -13,6 +13,7 @@ import time
 import uuid
 from pathlib import Path, PurePosixPath
 
+from xmp_store import XmpStore
 from album_catalog import AlbumCatalog
 from album_store import AlbumStore, AlbumDataError, resolve_cover
 from portable_favorites import PortableFavorites, initialize as initialize_favorites, migration_status, principal
@@ -847,6 +848,20 @@ class Library:
             return {"id": ident, "favorite": saved, "source_id": photo['source_id'], "source_favorite_total": source_total,
                     "favorite_total": total, "favorites_revision": self._favorites_revision(db),
                     "asset_id":asset_id,"revision":record['revision'] if record else 'missing',"warning":warning}
+
+    def photo_metadata(self, ident, revision=None, changes=None):
+        try:
+            with self.lock:
+                row, path = self.photo(ident)
+                source = self.source(row['source_id'])
+                store = XmpStore(source['root'], row['folder'], path.name)
+                if changes is not None:
+                    result = store.write(revision, changes, lambda: self.portable.ensure_asset(store.store, row['folder'], ident))
+                else:
+                    result = store.read()
+                return {'photo_id': ident, **result}
+        except AlbumDataError as error:
+            raise SourceError(str(error), error.status) from error
 
     def retry_favorite_migration(self):
         self.portable.export_legacy()

@@ -20,11 +20,11 @@ def main():
     payload, meta = project / "payload", project / "dapp_meta"
     payload.mkdir(parents=True, exist_ok=True)
     meta.mkdir(exist_ok=True)
-    for name in ("server.py", "library.py", "metadata.py", "album_catalog.py", "album_store.py", "portable_favorites.py", "LICENSE", "NOTICE"):
+    for name in ("server.py", "library.py", "metadata.py", "album_catalog.py", "album_store.py", "portable_favorites.py", "xmp_store.py", "LICENSE", "NOTICE"):
         shutil.copy2(source / name, payload / name)
     shutil.copy2(source / "container" / "main.py", payload / "main.py")
     (payload / "web").mkdir(exist_ok=True)
-    for name in ("index.html", "app.js", "timeline.js", "albums.js", "album-editor.js", "favorites.js", "style.css", "icon.svg"):
+    for name in ("index.html", "app.js", "timeline.js", "albums.js", "album-editor.js", "photo-editor.js", "favorites.js", "style.css", "icon.svg"):
         shutil.copy2(source / "web" / name, payload / "web" / name)
     (payload / "buckyos_script.json").write_text(json.dumps({"entry": "main.py"}), encoding="utf-8")
     (payload / "release.json").write_text(json.dumps({"version": args.version}), encoding="utf-8")

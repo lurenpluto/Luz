@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const service = '/photo-album/';
 function savedSource() { try { return localStorage.getItem('luz.source') || ''; } catch { return ''; } }
 const state = {source: savedSource(), sources: [], host: '', album: '', direct: false, albumRoute: null, favorites: false, favoritesRevision: '', favoriteDirty: false, routeKey: null, query: '', sort: 'timeline', offset: 0, next: null, total: 0, items: [], selected: 0, originalView: false, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
-let photoTimeline, albumBrowser, favoriteControl, albumEditor;
+let photoTimeline, albumBrowser, favoriteControl, albumEditor, photoEditor;
 let activeImages = 0;
 const imageQueue = [];
 const observer = new IntersectionObserver((entries) => {
@@ -601,7 +601,7 @@ function showPhoto(index) {
   $('photo-prev').disabled = state.selected === 0 && state.offset === 0;
   $('photo-next').disabled = state.selected === state.items.length - 1 && state.next === null;
   if (!$('viewer').open) { legacyReturn = {scroll:window.scrollY,focus:document.activeElement}; $('viewer').showModal(); }
-  document.body.classList.add('viewer-open'); favoriteControl?.show(item);
+  document.body.classList.add('viewer-open'); favoriteControl?.show(item); photoEditor?.show(item);
 }
 
 async function stepPhoto(direction) {
@@ -746,7 +746,7 @@ for (const id of ['grid','album-grid','album-direct-grid']) $(id).addEventListen
 $('original').onclick = () => setPhotoView(!state.originalView);
 $('close').onclick = () => $('viewer').close();
 $('viewer').addEventListener('close', () => {
-  favoriteControl?.close();
+  favoriteControl?.close(); photoEditor?.close();
   const managed = albumBrowser?.viewer || photoTimeline?.suspended;
   albumBrowser?.closeViewer(); photoTimeline?.closeViewer(); document.body.classList.remove('viewer-open');
   if (!managed && legacyReturn) { window.scrollTo({top:legacyReturn.scroll}); legacyReturn.focus?.focus({preventScroll:true}); }
@@ -758,7 +758,9 @@ $('photo-next').onclick = () => stepPhoto(1);
 function editableTarget(target) { return target?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(target?.tagName); }
 document.addEventListener('keydown', event => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || editableTarget(event.target)) return;
+  if ($('photo-info-dialog').open) return;
   if ($('viewer').open) {
+    if (event.key.toLowerCase() === 'i' && !event.repeat) { event.preventDefault(); photoEditor.open(); return; }
     if (state.originalView && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) {
       event.preventDefault();
       $('photo-container').scrollBy({left:({ArrowLeft:-120,ArrowRight:120}[event.key] || 0),top:({ArrowUp:-120,ArrowDown:120}[event.key] || 0)});
@@ -819,6 +821,7 @@ function applyFavorite(result) {
     else { state.favoriteDirty = false; refreshPhotos(true); }
   }
 }
+photoEditor = new LuzPhotoEditor({api});
 favoriteControl = new LuzFavorites({api,button:$('favorite-photo'),message:$('favorite-message'),onChange:applyFavorite,
   onError(error) { if (error.login) { const link = element('a','登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target='_top'; $('favorite-message').append(link); } }
 });

@@ -207,3 +207,24 @@ IAB用 `.local/album-metadata-demo` 示例目录验证合集和标准相册编�
 部署回读15个运行文件与源码一致；schema7，149,772个物理文件ID、147,156张可见照片、2,616组关联、1份已有相册manifest均保留，已为其封面建立经过指纹验证的绑定。收藏0、迁移待处理0、失败0、目录问题0，数据库quick_check和foreign_key_check通过。native/HTTPS后端/应用根入口的HTML、app.js和favorites.js逐字节匹配；两条后端入口对匿名收藏读取/写入/迁移重试/相册读取共8次均返回401。核验时来源正在例行扫描，不需要等待全库完成才浏览。
 
 审计、性能、测试和安装日志位于忽略的 `.local/portable-*`。没有新第三方依赖；没有改BuckyOS源码、系统协议、CLI、共享类型或分发skills，系统手册不受影响。Luz文档、schema、安装器和容器试验包清单已同步；容器试验仍为只读挂载，未声称该模式可写旁车。第二阶段本批尚未提交，留待审阅。
+
+
+## 2026-11-27：0.6.0 XMP 照片信息与互通
+
+上一批已提交 `ceefccd`（可携带收藏与迁移）。本批新增 `xmp_store.py` 和 `web/photo-editor.js`：大图页“照片信息”/I 编辑标题、说明、平面标签；写标准 dc 字段到图片旁 XMP，保存时复用或按需创建已有照片身份。原图不变，个人收藏与共享说明分离，当前图片版本独立保存。格式、字段映射、文件命名、冲突处理、读写限制与复现见 `docs/xmp-photo-metadata.md`。
+
+本轮保留 SQLite schema7，没有 XMP 全库扫描或搜索缓存，不增加照片列表/时间轴的旁车 I/O。读取既有完整名/唯一短名旁车，多份或共用歧义返回409；未知字段、多语言、命名空间、注释、PI、CDATA和属性中的特殊空白保留。受管字段结构不支持、重复键、DTD/实体、过深/过大XML拒绝覆盖。UTF-8重新序列化并非逐字节保留原XML排版。先文件保存再回读，原子替换前后处理外部修改；读取失败/写权限不足明确报错，不写私有数据库代替成功。
+
+后台完整143项全部通过、无跳过（331秒），包括真实FFmpeg、gateway、只读HEIC与ExifTool；前端最终70项全部通过，app.js/photo-editor.js语法检查通过。新增20项XMP/HTTP/身份测试与1项真实ExifTool往返，9项前端状态测试。覆盖未知字段和语言保留、中文/emoji/换行、含逗号标签、命名歧义、锁/只读/写入中冲突、路径链接、XML防护、限定标签删除保护、目录复制到空索引、原版/编辑版身份及原图哈希/mtime不变。测试文件在 `test_xmp.py`、`test_photo_editor.mjs`，日志在忽略的 `.local/xmp-full-tests.log`、`.local/xmp-node-tests.log`。
+
+实际独立工具为 ExifTool 13.55（作者CPAN包，SHA-256已核对，使用已有Perl，仅解压在临时目录）。ExifTool创建旁车→Luz读改→ExifTool回读→ExifTool再次写→Luz旧revision冲突的双向流程通过；标题/说明/标签正确，法文标题、评分和Camera Raw曝光字段保留。官网SourceForge的下载端返回HTML，未执行那些下载内容，最终使用作者CPAN发布包。不将这项验证描述为digiKam或Lightroom图形界面流程已通过。
+
+IAB使用隔离示例图库验证保存、重开恢复、I快捷键、Esc返回、外部ExifTool编辑产生409并保留草稿、主动重读再保存；桌面与390×844均可使用，移动端工具栏和表单没有横向溢出。修正弹窗加载时焦点导致滚到底部的问题，桌面说明/标签并排、窄屏纵向；控制台无JS错误。截图保存在本会话visualizations目录，展示的是示例照片。没有在真实用户照片目录写测试XMP，未做实体手机触控或真实owner会话的保存操作。
+
+真实数据库备份共149,772个物理文件、147,156张可见照片；三次只读查询中位数首屏89ms、末页819ms、年月352ms、状态369ms、相册11ms（首次673ms）。本机当前运行负载下的观察值，不是公网/冷预览吞吐承诺。实际HEIC所在目录按需读XMP中位数1.57ms（该样本尚无旁车），没有给真实目录预建数据。
+
+升级前备份到忽略的 `.local/runtime-backups/20261127-210110`。native后台与Web PIKG同步更新为0.6.0，构建/打包校验通过，安装任务Succeeded、包校验12/12、状态READY。CLI打印staging lease释放警告（handle仍被active task引用），实际安装状态、包版本和网页资源另行回读成功；没有更改BuckyOS源码或系统配置来规避此警告。
+
+部署审计17个运行文件与源码一致；schema7，照片ID、2,616组关联、已有相册manifest与收藏集合均保留（真实收藏仍为0，1份相册manifest和1条身份绑定）。quick_check/foreign_key_check通过，收藏迁移待处理/失败/目录问题均0。native、HTTPS后端路径与应用根入口的HTML/app.js/photo-editor.js/style.css一致；两条后端入口的XMP读写、收藏读取、status共8次匿名请求均返回401。审计为 `.local/xmp-deployment-audit.json`，性能和安装记录为 `.local/xmp-*`。
+
+README、AGENTS、设计状态与XMP协议说明、native安装器、容器试验包清单联动更新。无新运行依赖，无BuckyOS协议/SDK/CLI/共享类型或分发skills修改，系统手册不受影响；容器试验仍只读挂载，未声称其可写XMP。第三阶段本批改动保留未提交，供审阅；第四阶段完整迁移验收仍待推进。

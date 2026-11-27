@@ -2,7 +2,7 @@
 
 把光装进相框。Luz 是运行在 BuckyOS 上的个人只读照片相册：原照片留在磁盘原位置，后台建立索引，浏览时按需生成预览。
 
-源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.5.0**，支持多来源、日期时间轴、目录相册与合集、可携带相册信息，以及独立收藏页。
+源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.6.0**，支持多来源、日期时间轴、目录相册与合集、可携带相册信息，以及独立收藏页。
 
 ## 当前功能
 
@@ -11,6 +11,7 @@
 - 来源独立扫描，磁盘离线或部分目录不可读时保留未确认的索引和已有预览。
 - 相册页识别标准相册、相册合集和年份目录，默认跳过年份层级，按日期倒序混排；支持年份视图、子相册、本目录散片、封面、来源筛选和相册名称搜索。
 - 在相册/合集内编辑显示名称、说明和封面；明确保存时写入目录内的开放 JSON 元数据，不改原图。
+- 大图页的“照片信息”（I）支持标题、说明和平面标签，正式数据保存到照片旁的 XMP；保留未知元数据与其他语言，外部修改冲突时保留草稿并要求重读。约定和互通验证见 [XMP 照片信息](docs/xmp-photo-metadata.md)。
 - 按照片名或文件夹搜索，默认按日期从新到旧显示时间轴；名称和文件修改时间仍可分页排序。
 - 独立后台队列渐进补齐 EXIF 拍摄时间、日期来源、显示尺寸与横竖比例；已发现照片无需等待全库元数据完成即可浏览。
 - 日期分组、按比例混排、双向连续加载，PC 年月刻度与手机年月面板直接跳转；关闭大图恢复原位置。页面只保留附近的卡片，照片数据缓存最多 12 页。
@@ -19,7 +20,7 @@
 - 缩略图 480px、大图预览 1920px，最多两个并发转换任务，预览缓存上限约 2 GiB。
 - 每 30 分钟扫描更新，不计算整个照片库的内容哈希，不跟随 symlink/junction。
 - 收藏按用户保存到照片目录的 `.album` JSON，支持跨设备、取消收藏、来源与日期筛选；重建索引可恢复，不改原图或 EXIF。
-- 照片支持方向键移动、Enter 打开、Esc 返回、F 收藏、/ 搜索、? 查看快捷键；手机支持四栏导航与大图横滑切换。
+- 照片支持方向键移动、Enter 打开、Esc 返回、F 收藏、I 照片信息、/ 搜索、? 查看快捷键；手机支持四栏导航与大图横滑切换。
 - 原图支持 Range/ETag；照片、目录和 API 要求相册 owner 的 BuckyOS 会话。
 - 手机或其他电脑通过同一 Zone 地址浏览，Windows 宿主机需保持开机、已登录且磁盘可用。
 
@@ -33,6 +34,7 @@
 | `album_catalog.py` | 相册目录快照、年份折叠、合集计数、日期和封面 |
 | `portable_favorites.py` | 照片指纹绑定、收藏旁车、旧收藏备份与迁移 |
 | `album_store.py` | 可携带相册 JSON、持久身份、原子写入与冲突检测 |
+| `xmp_store.py`、`web/photo-editor.js` | XMP 旁车的安全读写、字段保留与照片信息表单 |
 | `metadata.py` | 日期解析、FFprobe 调用、拍摄时间和显示尺寸提取 |
 | `server.py` | HTTP 接口、身份验证和来源管理请求校验 |
 | `web/` | 原生 HTML/CSS/JS 与 SVG 品牌图标 |
@@ -133,23 +135,23 @@ $buckyosCli = Join-Path $env:BUCKYOS_ROOT 'bin\buckyos.cmd'
 
 从其他源码目录复制来的 `dapp_dist/` 含有旧路径的构建归属记录，CLI 会拒绝覆盖。请先将旧产物备份到 `.local/`，再重新构建；无需修改应用源码或构建归属记录。
 
-产物为 `dapp_dist/photo-album-0.5.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
+产物为 `dapp_dist/photo-album-0.6.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
 
-仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.5.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
+仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.6.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
 
 安装到目标 Zone：
 
 ```powershell
 New-Item -ItemType Directory -Force ./.local | Out-Null
-& $buckyosCli app fetch ./dapp_dist/photo-album-0.5.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.5.0.pikg --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli app fetch ./dapp_dist/photo-album-0.6.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.6.0.pikg --plan ./.local/install-plan.json --policy local-developer
 ```
 
 以上 `--plan` 是首次安装流程。升级已有应用时不传 fresh-install 计划，直接预检和安装新包：
 
 ```powershell
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.5.0.pikg --dry-run --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.5.0.pikg --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.6.0.pikg --dry-run --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.6.0.pikg --policy local-developer
 ```
 
 根据目标 Zone 的安装策略确认实际升级范围。安装后从 BuckyOS 应用列表打开 Luz，或访问 `https://photo-album.<zone>/`。
@@ -182,7 +184,7 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 
 旧收藏升级前备份为 `library-v6-backup.sqlite` 并导出 `favorites-v6-export.json`，逐条迁移，成功前保留旧记录。离线或只读目录会显示待迁移状态，设置页可以重试；迁移完成前暂不允许移除对应来源。新收藏写入失败不会静默存回私有数据库。
 
-0.5.0 使用 schema 7；从 schema 6 升级前生成 `library-v6-backup.sqlite`，从 schema 5 升级前生成 `library-v5-backup.sqlite`，从 schema 4 升级前生成 `library-v4-backup.sqlite`，从 schema 3 升级前生成 `library-v3-backup.sqlite`。从 v1/v2 直接升级保留对应旧版备份。回滚应停止后台并恢复升级前代码和数据库，不能让旧代码打开新版数据库。升级前额外备份运行目录的代码、配置与数据库；原图和可再生预览缓存无需复制。收藏 API、失败处理、键盘与性能复现见 [收藏与体验验收](docs/favorites.md)。
+0.6.0 沿用 schema 7；从 schema 6 升级前生成 `library-v6-backup.sqlite`，从 schema 5 升级前生成 `library-v5-backup.sqlite`，从 schema 4 升级前生成 `library-v4-backup.sqlite`，从 schema 3 升级前生成 `library-v3-backup.sqlite`。从 v1/v2 直接升级保留对应旧版备份。回滚应停止后台并恢复升级前代码和数据库，不能让旧代码打开新版数据库。升级前额外备份运行目录的代码、配置与数据库；原图和可再生预览缓存无需复制。收藏 API、失败处理、键盘与性能复现见 [收藏与体验验收](docs/favorites.md)。
 
 ## 测试
 
@@ -191,13 +193,14 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 ```powershell
 $env:PHOTO_TEST_FFMPEG = Join-Path $env:BUCKYOS_ROOT 'tools\store\ext-core\conda\Library\bin\ffmpeg.exe'
 $env:PHOTO_TEST_GATEWAY = Join-Path $env:BUCKYOS_ROOT 'bin\cyfs-gateway\cyfs_gateway.exe'
-python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums test_favorites test_heif test_edits test_album_metadata test_portable_favorites
+python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums test_favorites test_heif test_edits test_album_metadata test_portable_favorites test_xmp
 node --check web/app.js
 node --check web/timeline.js
 node --check web/albums.js
 node --check web/album-editor.js
 node --check web/favorites.js
-node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs test_favorites.mjs test_album_editor.mjs
+node --check web/photo-editor.js
+node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs test_favorites.mjs test_album_editor.mjs test_photo_editor.mjs
 ```
 
 未指定环境变量时，测试尝试从 PATH 查找 `ffmpeg` 和 `cyfs_gateway`。缺少工具会跳过相应用例；跳过不代表验证通过。测试临时 HTTP 服务需要本机 loopback 监听权限。
@@ -233,6 +236,6 @@ node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mj
 
 明确保存时才创建 `.album/album.json`；指定封面所需的独立身份按需写入照片所在目录的 `.album/items/<UUID>.json`。这些是用户数据，应随照片目录备份；移除 Luz 来源不会删除它们。SQLite 只缓存这部分信息，复制目录后用新索引导入可恢复。只读来源仍可浏览，保存失败不会静默写到应用私有数据库。
 
-遇到其他程序修改 manifest，保存返回冲突并保留草稿，需要重新加载；不支持的版本和坏文件不会覆盖。0.5.0 的收藏也随目录保存；照片 XMP 注释属于后续阶段。
+遇到其他程序修改 manifest，保存返回冲突并保留草稿，需要重新加载；不支持的版本和坏文件不会覆盖。收藏随目录保存；0.6.0 还支持照片 XMP 标题、说明与标签，见 [XMP 照片信息](docs/xmp-photo-metadata.md)。
 
 完整设计见 [可携带相册数据设计](docs/portable-album-data.md)，字段和读写约定见 [相册 manifest v1](docs/album-manifest.md)。本地示例交互：`python tools/album_metadata_fixture.py`，只使用 `.local/album-metadata-demo` 的示例照片。

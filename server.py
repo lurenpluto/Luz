@@ -77,7 +77,7 @@ class AlbumServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Luz/0.5.0"
+    server_version = "Luz/0.6.0"
 
     def log_message(self, format, *args):
         pass
@@ -130,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
             if not target.path.startswith(BASE):
                 return self.response(404, {"error": "Not found"})
             path = target.path[len(BASE):]
-            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "timeline.js": "timeline.js", "albums.js": "albums.js", "album-editor.js": "album-editor.js", "favorites.js": "favorites.js", "style.css": "style.css", "icon.svg": "icon.svg"}
+            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "timeline.js": "timeline.js", "albums.js": "albums.js", "album-editor.js": "album-editor.js", "favorites.js": "favorites.js", "photo-editor.js": "photo-editor.js", "style.css": "style.css", "icon.svg": "icon.svg"}
             if path in static:
                 file = WEB / static[path]
                 content_type = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}[file.suffix]
@@ -154,6 +154,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "api/photos":
                 offset = max(0, min(int(value("offset", "0")), 10_000_000))
                 return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source"), value("year"), value("month"), value("revision"), value("anchor"), value("direct") == "1", value("favorites") == "1"))
+            photo_metadata = re.fullmatch(r"api/photo-metadata/([0-9a-f]{32})", path)
+            if photo_metadata:
+                return self.response(200, library.photo_metadata(photo_metadata[1]))
             favorite = re.fullmatch(r"api/favorites/([0-9a-f]{32})", path)
             if favorite:
                 return self.response(200, library.favorite(favorite[1]))
@@ -239,9 +242,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.response(403, {"error": "Unknown host"})
             path = urlsplit(self.path).path
             favorite = re.fullmatch(re.escape(BASE) + r"api/favorites/([0-9a-f]{32})", path)
+            photo_metadata = re.fullmatch(re.escape(BASE) + r"api/photo-metadata/([0-9a-f]{32})", path)
             album_metadata = path == BASE + "api/album-metadata"
             migration = path == BASE + "api/favorites/migrate"
-            if not favorite and not migration and not album_metadata and path != BASE + "api/sources" and not re.fullmatch(re.escape(BASE) + r"api/sources/[0-9a-f]{32}/(rename|scan|remove)", path):
+            if not favorite and not migration and not album_metadata and not photo_metadata and path != BASE + "api/sources" and not re.fullmatch(re.escape(BASE) + r"api/sources/[0-9a-f]{32}/(rename|scan|remove)", path):
                 return self.read_only()
             if not self.authorized():
                 return self.login_required(host.hostname)
@@ -257,12 +261,16 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
                 return self.response(415, {"error": "请求需要使用 JSON。"})
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= (32768 if album_metadata else 8192):
+            if not 0 < length <= (131072 if photo_metadata else 32768 if album_metadata else 8192):
                 return self.response(413, {"error": "请求内容为空或过大。"})
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 raise SourceError("请求内容格式无效。")
             library = self.server.library
+            if photo_metadata:
+                if set(payload) != {'revision', 'changes'} or not isinstance(payload['changes'], dict):
+                    raise SourceError('请提供照片信息版本和修改字段。')
+                return self.response(200, library.photo_metadata(photo_metadata[1], payload['revision'], payload['changes']))
             if album_metadata:
                 if set(payload) != {'source', 'path', 'revision', 'changes'}:
                     raise SourceError('请提供相册位置、版本和修改字段。')
