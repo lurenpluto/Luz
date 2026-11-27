@@ -113,7 +113,7 @@ function renderGalleryState() {
     return;
   }
   if (state.items.length) { message(''); return; }
-  const empty = state.favorites ? {kind:'favorites', title:state.query ? '没有找到匹配的收藏' : '把喜欢的画面留在这里', text:state.query ? '换个关键词，或清除搜索再看看。' : '打开一张照片，点击星标或按 F 收藏。收藏只记录在 Luz 中，原照片保持不变。', label:state.query ? '清除搜索' : '去浏览照片', action:state.query ? 'clear' : 'photos'} : galleryEmptyState(state.sources, state.source, state.query, state.album);
+  const empty = state.favorites ? {kind:'favorites', title:state.query ? '没有找到匹配的收藏' : '把喜欢的画面留在这里', text:state.query ? '换个关键词，或清除搜索再看看。' : '打开一张照片，点击星标或按 F 收藏。收藏随照片目录保存，原照片保持不变。', label:state.query ? '清除搜索' : '去浏览照片', action:state.query ? 'clear' : 'photos'} : galleryEmptyState(state.sources, state.source, state.query, state.album);
   const stamp = JSON.stringify([state.source, empty]);
   if ($('message').dataset.stamp === stamp) return;
   $('message').dataset.stamp = stamp;
@@ -405,6 +405,7 @@ function refreshStatus(force = false) {
       }
       if ($('viewer').open && !state.sources.some((source) => source.id === state.items[state.selected]?.source_id)) $('viewer').close();
       renderSources();
+      renderFavoriteStorage(status.favorite_migration);
       updateHeading();
       $('settings-error').hidden = true;
       if (force || changed || favoritesChanged || first || state.galleryDirty) {
@@ -431,6 +432,21 @@ function refreshStatus(force = false) {
   })().finally(() => { statusFlight = undefined; });
   return statusFlight;
 }
+function renderFavoriteStorage(info = {}) {
+  const pending = info.pending || 0, issues = info.folder_issues || 0;
+  $('favorite-storage-title').textContent = pending ? `${pending} 条旧收藏等待迁移` : issues || info.error ? '收藏数据需要检查' : '收藏随照片保存';
+  $('favorite-storage-detail').textContent = info.error || (pending ? '旧记录和迁移备份均已保留。连接磁盘并允许写入元数据后可继续，迁移完成前不会移除来源。' : '收藏保存在照片目录的 .album 中。复制或备份目录时包含它，重新导入即可恢复；原图不变。');
+  $('favorite-migration-issues').replaceChildren();
+  for (const issue of info.issues || []) $('favorite-migration-issues').append(element('p', `${issue.path || '来源根目录'}：${issue.error}`, 'muted'));
+  $('retry-favorite-migration').hidden = !pending && !issues && !info.error;
+}
+$('retry-favorite-migration').onclick = async () => {
+  $('retry-favorite-migration').disabled = true;
+  try { await api('favorites/migrate', {}); feedback('已安排检查收藏和照片来源。'); await refreshStatus(true); }
+  catch (error) { settingsError(error); }
+  finally { $('retry-favorite-migration').disabled = false; }
+};
+
 function settingsError(error) {
   $('settings-error').hidden = false;
   $('settings-error').replaceChildren(element('span', errorText(error)));

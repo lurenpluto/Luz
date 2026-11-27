@@ -111,7 +111,7 @@ class AlbumStore:
             raise AlbumDataError('.album 已被其他文件占用，未修改它。', 409)
         return directory
 
-    def read(self, path, asset=False):
+    def read(self, path, asset=False, validator=None):
         if linked(path):
             raise AlbumDataError('元数据文件是链接，未访问其内容。', 403)
         try:
@@ -125,7 +125,7 @@ class AlbumStore:
             data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_object, parse_constant=invalid_constant)
         except (ValueError, UnicodeError, RecursionError) as error:
             raise AlbumDataError('元数据文件无法解析，未覆盖原文件。', 409) from error
-        return validate(data, asset), hashlib.sha256(raw).hexdigest()
+        return (validator(data) if validator else validate(data, asset)), hashlib.sha256(raw).hexdigest()
 
     def album(self, folder):
         return self.read(self.metadata_dir(folder) / 'album.json')
@@ -164,17 +164,29 @@ class AlbumStore:
             for lock in acquired:
                 lock.unlink(missing_ok=True)
 
-    def write(self, folder, name, data, revision, asset=False):
-        directory = self.metadata_dir(folder, create=True)
-        if asset:
-            directory /= 'items'
+    def data_directory(self, folder, parts, create=False):
+        directory = self.metadata_dir(folder, create=create)
+        for part in parts:
+            relative(part)
+            if '/' in part:
+                raise AlbumDataError('元数据目录无效。')
+            directory /= part
             if linked(directory):
-                raise AlbumDataError('照片身份目录是链接，未写入。', 403)
-            directory.mkdir(exist_ok=True)
+                raise AlbumDataError('元数据目录包含链接，未写入。', 403)
+            if create:
+                directory.mkdir(exist_ok=True)
+        return directory
+
+    def write(self, folder, name, data, revision, asset=False, validator=None, subdirectory=()):
+        relative(name)
+        if '/' in name:
+            raise AlbumDataError('元数据文件名无效。')
+        parts = ('items',) if asset else subdirectory
+        directory = self.data_directory(folder, parts, create=True)
         path = directory / name
-        validate(data, asset)
-        if self.read(path, asset)[1] != revision:
-            raise AlbumDataError('相册数据已被其他应用修改，请重新加载后再保存。', 409)
+        validator(data) if validator else validate(data, asset)
+        if self.read(path, asset, validator)[1] != revision:
+            raise AlbumDataError('数据已被其他应用修改，请重新加载后再保存。', 409)
         raw = (json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')
         if len(raw) > 262144:
             raise AlbumDataError('元数据内容过大，未保存。', 413)
@@ -184,9 +196,9 @@ class AlbumStore:
                 stream.write(raw)
                 stream.flush()
                 os.fsync(stream.fileno())
-            self.metadata_dir(folder)
-            if linked(directory) or self.read(path, asset)[1] != revision:
-                raise AlbumDataError('相册数据已变化，请重新加载后再保存。', 409)
+            self.data_directory(folder, parts)
+            if self.read(path, asset, validator)[1] != revision:
+                raise AlbumDataError('数据已变化，请重新加载后再保存。', 409)
             os.replace(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
@@ -207,8 +219,9 @@ def resolve_cover(db, source, folder, cover, assets):
     asset_folder, asset = chosen[0]
     files = sorted(asset['files'], key=lambda file: file['path'] != asset['preferred_file'])
     for file in files:
-        path = '/'.join(part for part in [asset_folder, file['path']] if part)
-        row = db.execute('SELECT id,size,folder FROM photos WHERE source_id=? AND path=?', (source, path)).fetchone()
+        row = db.execute("""SELECT p.id,p.size,p.folder FROM asset_files f JOIN photos p ON p.id=f.photo_id
+            WHERE f.source_id=? AND f.folder=? AND f.asset_id=? AND f.file_path=? AND f.sha256=?""",
+            (source,asset_folder,asset['asset_id'],file['path'],file['sha256'])).fetchone()
         if row and row['size'] == file['size']:
             edited = db.execute('SELECT edited_id FROM photo_edits WHERE original_id=?', (row['id'],)).fetchone()
             return {'id': edited[0] if edited else row['id'], 'folder': row['folder']}

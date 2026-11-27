@@ -49,6 +49,16 @@ def seed(library, count):
 
 
 class FixtureLibrary(Library):
+    def favorite(self, ident, value=None, revision=None):
+        if value is not None:
+            row = self.photo_row(ident)
+            path = pathlib.Path(self.source(row['source_id'])['root']) / row['path']
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                assets = sorted((REPO / 'docs/design/assets').glob('*.jpg'))
+                path.write_bytes(assets[int(ident,16) % len(assets)].read_bytes())
+        return super().favorite(ident,value,revision)
+
     def _directory(self, value):
         raise SourceError('性能演示不接受真实照片目录。')
 

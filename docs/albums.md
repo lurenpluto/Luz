@@ -47,7 +47,7 @@
 
 `api/photos` 和 `api/timeline` 新增 `direct=1`：只查 `source` 指定来源下、`album` 精确目录中的照片，空 album 表示根目录；未开启时继续递归查询目录子树。此筛选不能省略 source。原有 revision、年月过滤、照片锚点和 owner 鉴权继续生效。
 
-`album_catalog.py` 从 SQLite 聚合照片和目录，推导祖先目录，按索引版本保留一个目录快照。它不扫描磁盘，不探测 EXIF，不将全部照片对象读入内存。新增 `(source_id,folder,timeline_at DESC,id DESC)` 索引用于取封面；0.4.0 另有 manifest 与持久照片身份的索引缓存，未增加外部依赖；当前 schema 6 的 `visible_photos` 视图统一过滤已配对原版，数量和封面均取编辑版；见 [编辑版](edited-photos.md)。
+`album_catalog.py` 从 SQLite 聚合照片和目录，推导祖先目录，按索引版本保留一个目录快照。它不扫描磁盘，不探测 EXIF，不将全部照片对象读入内存。新增 `(source_id,folder,timeline_at DESC,id DESC)` 索引用于取封面；0.4.0 另有 manifest 与持久照片身份的索引缓存，未增加外部依赖；当前 schema 7 的 `visible_photos` 视图统一过滤已配对原版，数量和封面均取编辑版；见 [编辑版](edited-photos.md)。
 
 `web/albums.js` 管理卡片、hash 路由、搜索、分页和返回位置；`web/app.js` 连接来源、设置、会话和既有 `web/timeline.js`。`install_host.py` 与容器试验包清单已包含新 Python/JS 文件；静态 PIKG 的 web 规则自动包含脚本。升级需同时更新 native 后台和 Web 资源，仅覆盖前端不能使用新 API。0.4.0 已部署 native 后台与 Web 包，验证记录见 [联调记录](../BUCKYOS_TEST_NOTES.md)。
 

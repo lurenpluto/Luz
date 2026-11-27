@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 
 from library import Library, SourceError
+from portable_favorites import principal
 
 
 BASE = "/photo-album/"
@@ -76,7 +77,7 @@ class AlbumServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Luz/0.4.0"
+    server_version = "Luz/0.5.0"
 
     def log_message(self, format, *args):
         pass
@@ -239,7 +240,8 @@ class Handler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path
             favorite = re.fullmatch(re.escape(BASE) + r"api/favorites/([0-9a-f]{32})", path)
             album_metadata = path == BASE + "api/album-metadata"
-            if not favorite and not album_metadata and path != BASE + "api/sources" and not re.fullmatch(re.escape(BASE) + r"api/sources/[0-9a-f]{32}/(rename|scan|remove)", path):
+            migration = path == BASE + "api/favorites/migrate"
+            if not favorite and not migration and not album_metadata and path != BASE + "api/sources" and not re.fullmatch(re.escape(BASE) + r"api/sources/[0-9a-f]{32}/(rename|scan|remove)", path):
                 return self.read_only()
             if not self.authorized():
                 return self.login_required(host.hostname)
@@ -265,10 +267,14 @@ class Handler(BaseHTTPRequestHandler):
                 if set(payload) != {'source', 'path', 'revision', 'changes'}:
                     raise SourceError('请提供相册位置、版本和修改字段。')
                 return self.response(200, library.save_album_metadata(payload['source'], payload['path'], payload['revision'], payload['changes']))
+            if migration:
+                if payload:
+                    raise SourceError('迁移请求不需要参数。')
+                return self.response(202,library.retry_favorite_migration())
             if favorite:
-                if set(payload) != {"favorite"} or type(payload["favorite"]) is not bool:
+                if set(payload) != {"favorite", "revision"} or type(payload["favorite"]) is not bool or not isinstance(payload["revision"],str) or not payload["revision"]:
                     raise SourceError("请提供有效的收藏状态。")
-                return self.response(200, library.favorite(favorite[1], payload["favorite"]))
+                return self.response(200, library.favorite(favorite[1], payload["favorite"], payload["revision"]))
             if path == BASE + "api/sources":
                 if set(payload) - {"path", "name", "recursive"}:
                     raise SourceError("来源配置包含未知字段。")
@@ -306,7 +312,7 @@ def main():
     parser.add_argument("--port", type=int, default=47831)
     parser.add_argument("--identity-endpoint", default="http://127.0.0.1:4020/kapi/control-panel")
     args = parser.parse_args()
-    library = Library(args.root, args.data_dir, args.ffmpeg)
+    library = Library(args.root, args.data_dir, args.ffmpeg, owner=principal(args.owner,args.zone_host))
     auth = BuckyAuth(args.owner, args.identity_endpoint)
     server = AlbumServer(("127.0.0.1", args.port), library, auth, ["127.0.0.1", "localhost", args.zone_host, "sys." + args.zone_host, "photo-album." + args.zone_host], args.zone_host)
     threading.Thread(target=library.background_scan, daemon=True).start()

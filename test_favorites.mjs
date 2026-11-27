@@ -47,3 +47,13 @@ test('reopening the same photo during a save updates the new photo object',async
   assert.equal(button.disabled,true);save.resolve({id:'one',favorite:true});await flight;
   assert.equal(reopened.favorite,true);assert.equal(button.disabled,false);assert.equal(button['aria-pressed'],'true');
 });
+
+test('portable revision is sent and conflicts require an explicit reload',async()=>{
+  let payload;
+  const {control,button,message,changes}=setup(async(url,body)=>{if(body){payload=body;throw Object.assign(new Error('external change'),{status:409});}return {favorite:true,revision:'external-r1'};});
+  await control.show({id:'one'});await control.toggle();
+  assert.equal(payload.revision,'external-r1');assert.equal(payload.favorite,false);
+  assert.equal(button.disabled,true);assert.equal(changes.length,0);
+  assert.equal(message.children[0].textContent,'重新读取收藏');
+  await message.children[0].onclick();assert.equal(button.disabled,false);
+});

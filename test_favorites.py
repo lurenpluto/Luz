@@ -23,6 +23,10 @@ class FavoriteTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.library = Library(None, Path(self.temp.name)/'index', sys.executable)
         seed_albums(self.library)
+        with self.library.db() as db:
+            for row in db.execute('SELECT p.*,s.root FROM photos p JOIN sources s ON s.id=p.source_id').fetchall():
+                path=Path(row['root'])/row['path'];path.parent.mkdir(parents=True,exist_ok=True);bmp(path)
+                stat=path.stat();db.execute('UPDATE photos SET size=?,mtime=? WHERE id=?',(stat.st_size,stat.st_mtime_ns,row['id']))
         self.ident = f'{1:032x}'
 
     def tearDown(self):
@@ -44,19 +48,13 @@ class FavoriteTests(unittest.TestCase):
         self.assertNotEqual(cleared['favorites_revision'],first['favorites_revision'])
         self.assertEqual(self.library.favorite(self.ident,False),cleared)
 
-    def test_favorite_never_opens_original_and_survives_offline_and_rescan(self):
-        photos = Path(self.temp.name)/'photos'; photos.mkdir()
-        original = photos/'DSC_0001.jpg'; bmp(original)
-        stat = original.stat(); digest = hashlib.sha256(original.read_bytes()).digest()
-        with self.library.db() as db:
-            db.execute("UPDATE sources SET root=?,state='offline' WHERE id=?",(str(photos),A))
-        with patch.object(self.library,'safe_path',side_effect=AssertionError('original accessed')):
-            self.library.favorite(self.ident,True)
-            self.assertTrue(self.library.favorite(self.ident)['favorite'])
-        with patch('library.read_metadata',return_value={}): self.library.scan(A)
+    def test_favorite_reads_for_identity_but_never_changes_original(self):
+        row,path=self.library.photo(self.ident)
+        stat=path.stat();digest=hashlib.sha256(path.read_bytes()).digest()
+        self.library.favorite(self.ident,True)
         self.assertTrue(self.library.favorite(self.ident)['favorite'])
-        self.assertEqual(hashlib.sha256(original.read_bytes()).digest(),digest)
-        self.assertEqual(original.stat().st_mtime_ns,stat.st_mtime_ns)
+        self.assertEqual(hashlib.sha256(path.read_bytes()).digest(),digest)
+        self.assertEqual(path.stat().st_mtime_ns,stat.st_mtime_ns)
 
     def test_source_and_photo_removal_cascade_only_luz_records(self):
         self.library.favorite(self.ident,True)
@@ -91,6 +89,7 @@ class FavoriteTests(unittest.TestCase):
         target=second['items'][4]['id']
         anchored=self.library.photos('', '', 0, 'timeline',anchor=target,favorites=True)
         self.assertEqual(anchored['anchor_offset'],64)
+        row=self.library.photo_row(target);path=Path(self.library.source(A)['root'])/row['path'];bmp(path)
         self.library.favorite(target,False)
         with self.assertRaises(SourceError) as caught: self.library.photos('', '', 120, 'timeline',revision=first['revision'],favorites=True)
         self.assertEqual(caught.exception.status,409)
@@ -125,7 +124,7 @@ class FavoriteTests(unittest.TestCase):
         def request(method='POST',body=None,token='owner',headers=None,path=None):
             connection=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=5)
             combined={'Authorization':'Bearer '+token,'Content-Type':'application/json'};combined.update(headers or {})
-            connection.request(method,BASE+(path or 'api/favorites/'+self.ident),json.dumps({'favorite':True} if body is None else body) if method!='GET' else None,combined)
+            connection.request(method,BASE+(path or 'api/favorites/'+self.ident),json.dumps({'favorite':True,'revision':'missing'} if body is None else body) if method!='GET' else None,combined)
             response=connection.getresponse();status,data=response.status,response.read();connection.close();return status,data
         try:
             for token in ['','invalid','other','restricted']:
@@ -136,6 +135,7 @@ class FavoriteTests(unittest.TestCase):
             for body in [{},{'favorite':'true'},{'favorite':1},{'favorite':None},{'favorite':True,'path':'elsewhere'}]: self.assertEqual(request(body=body)[0],400)
             self.assertEqual(request(headers={'Content-Type':'text/plain'})[0],415)
             self.assertEqual(request(headers={'Origin':f'http://127.0.0.1:{server.server_port}'})[0],200)
+            self.assertEqual(request()[0],409)
             self.assertTrue(json.loads(request('GET')[1])['favorite'])
             self.assertEqual(json.loads(request('GET',path='api/photos?favorites=1')[1])['total'],1)
             self.assertEqual(json.loads(request('GET',path='api/timeline?favorites=1')[1])['total'],1)

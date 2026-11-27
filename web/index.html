@@ -51,8 +51,9 @@
   <section id="settings-page" hidden aria-labelledby="settings-title">
     <button id="back-gallery" class="back-button">返回照片</button>
     <div class="settings-intro"><div><p class="eyebrow">LUZ / 设置</p><h1 id="settings-title">照片来源</h1><p id="settings-host" class="muted">管理运行 Luz 的电脑上的照片目录。</p></div><button id="add-source" class="primary" disabled>＋ 添加来源</button></div>
-    <div id="settings-note" class="settings-note"><span class="note-symbol">▱</span><div><strong>原地收藏，轻松浏览</strong><p>连接多个照片目录，在一个地方重温回忆。原照片保留原位。相册说明和指定封面可随目录保存，索引和预览缓存由 Luz 管理。</p></div></div>
+    <div id="settings-note" class="settings-note"><span class="note-symbol">▱</span><div><strong>原地收藏，轻松浏览</strong><p>连接多个照片目录，在一个地方重温回忆。原照片保留原位。相册说明、指定封面和收藏可随目录保存，索引和预览缓存由 Luz 管理。</p></div></div>
     <div id="settings-stats" class="settings-stats" hidden><div><strong id="settings-source-count">0</strong><span>照片来源</span></div><div><strong id="settings-photo-count">0</strong><span>已收录照片</span></div><div><strong id="settings-attention-count">0</strong><span id="settings-attention-label">需要检查</span></div></div>
+    <section class="settings-note" aria-label="收藏保存状态"><span class="note-symbol">☆</span><div><strong id="favorite-storage-title">收藏随照片保存</strong><p id="favorite-storage-detail">收藏保存在照片目录的 .album 中，原图不变。</p><div id="favorite-migration-issues"></div><button id="retry-favorite-migration" hidden>重试迁移与检查</button></div></section>
     <div id="settings-feedback" class="feedback" role="status" hidden></div>
     <p id="settings-loading" class="loading-copy" role="status">正在读取照片来源…</p>
     <div id="settings-error" class="notice error" role="alert" hidden></div>
@@ -101,11 +102,11 @@
 </dialog>
 <dialog id="month-dialog" class="form-dialog month-dialog" aria-labelledby="month-title"><div class="month-dialog-heading"><h2 id="month-title">跳转到一段时光</h2><button id="close-month" class="icon-button" aria-label="关闭年月选择">✕</button></div><p class="muted">只显示当前来源与搜索范围内的月份</p><div id="month-options"></div></dialog>
 <dialog id="viewer" aria-label="查看照片"><div class="viewer-header"><div><strong id="photo-name"></strong><span id="photo-detail"></span></div><div class="viewer-actions"><button id="favorite-photo" aria-pressed="false" aria-label="收藏照片" title="收藏或取消收藏（F）">☆ 收藏</button><button id="original" aria-pressed="false">查看原图</button><a id="download-original" download>下载原图</a><button id="close" class="icon-button" aria-label="关闭照片">✕</button></div></div><div class="viewer-stage"><button id="photo-prev" class="viewer-nav" aria-label="上一张照片">‹</button><div id="photo-container"><p id="photo-loading">正在读取照片…</p><img id="photo" alt=""></div><button id="photo-next" class="viewer-nav" aria-label="下一张照片">›</button></div><div id="original-message" class="viewer-feedback" role="status" hidden></div><div id="favorite-message" class="viewer-feedback" role="status" aria-live="polite"></div><div id="photo-position" class="viewer-position"></div></dialog>
-<dialog id="shortcuts-dialog" class="form-dialog" aria-labelledby="shortcuts-title"><div class="month-dialog-heading"><h2 id="shortcuts-title">慢慢看，轻松逛</h2><button id="close-shortcuts" class="icon-button" aria-label="关闭键盘说明">✕</button></div><dl class="shortcuts-list"><dt>方向键</dt><dd>在卡片之间移动；适应窗口时左右切换；原尺寸时平移查看</dd><dt>Enter / 空格</dt><dd>打开当前卡片或操作按钮</dd><dt>F</dt><dd>在大图中收藏或取消收藏</dd><dt>/</dt><dd>进入当前页面的搜索框</dd><dt>Esc</dt><dd>关闭大图、弹窗或手机侧栏</dd><dt>?</dt><dd>打开这份键盘说明</dd></dl><p class="muted">手机在适应窗口时左右轻扫切换，原尺寸时滑动查看细节。收藏只保存在 Luz 中。</p></dialog>
-<script src="favorites.js?v=0.3.0"></script>
+<dialog id="shortcuts-dialog" class="form-dialog" aria-labelledby="shortcuts-title"><div class="month-dialog-heading"><h2 id="shortcuts-title">慢慢看，轻松逛</h2><button id="close-shortcuts" class="icon-button" aria-label="关闭键盘说明">✕</button></div><dl class="shortcuts-list"><dt>方向键</dt><dd>在卡片之间移动；适应窗口时左右切换；原尺寸时平移查看</dd><dt>Enter / 空格</dt><dd>打开当前卡片或操作按钮</dd><dt>F</dt><dd>在大图中收藏或取消收藏</dd><dt>/</dt><dd>进入当前页面的搜索框</dd><dt>Esc</dt><dd>关闭大图、弹窗或手机侧栏</dd><dt>?</dt><dd>打开这份键盘说明</dd></dl><p class="muted">手机在适应窗口时左右轻扫切换，原尺寸时滑动查看细节。收藏随照片目录保存；迁移和备份目录时请包含 .album。</p></dialog>
+<script src="favorites.js?v=0.5.0"></script>
 <script src="timeline.js?v=0.3.0"></script>
 <script src="albums.js?v=0.4.0"></script>
 <script src="album-editor.js?v=0.4.0"></script>
-<script src="app.js?v=0.4.0"></script>
+<script src="app.js?v=0.5.0"></script>
 </body>
 </html>

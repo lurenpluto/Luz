@@ -5,6 +5,7 @@ import threading
 from pathlib import Path
 
 from library import Library, SourceError
+from portable_favorites import principal
 from server import AlbumServer, BASE, BuckyAuth, Handler
 
 
@@ -46,7 +47,7 @@ def main():
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("BuckyOS ext-core ffmpeg is required")
-    library = MountedLibrary(None, data, ffmpeg)
+    library = MountedLibrary(None, data, ffmpeg, owner=principal(owner,zone))
     auth = BuckyAuth(owner, f"http://{gateway}:4020/kapi/control-panel", host_gateway=gateway)
     port = int(os.environ["BUCKYOS_SERVICE_PORT"])
     server = AlbumServer(("0.0.0.0", port), library, auth, ["127.0.0.1", "localhost", hostname], zone)

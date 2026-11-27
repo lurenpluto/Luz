@@ -1,5 +1,7 @@
 # 收藏与体验验收
 
+当前 0.5.0 已将收藏改为用户目录旁车，并增加 revision 冲突保护和旧收藏迁移。当前格式、API、身份边界和恢复步骤以 [可携带收藏 v1](portable-favorites.md) 为准。以下为 0.3.x 初版实现和历史验收。
+
 ## 数据与边界
 
 0.3.0 使用 SQLite schema 4，收藏记录保存在 Luz 数据目录的 `library.sqlite`：`favorites(photo_id, created_at)`，通过外键关联照片 ID。只写 Luz 数据，不改原图、EXIF、文件名或文件夹；没有 sidecar。收藏按照片日期排序，不按收藏时间排序。

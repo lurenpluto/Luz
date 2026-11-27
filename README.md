@@ -2,7 +2,7 @@
 
 把光装进相框。Luz 是运行在 BuckyOS 上的个人只读照片相册：原照片留在磁盘原位置，后台建立索引，浏览时按需生成预览。
 
-源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.4.0**，支持多来源、日期时间轴、目录相册与合集、可携带相册信息，以及独立收藏页。
+源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.5.0**，支持多来源、日期时间轴、目录相册与合集、可携带相册信息，以及独立收藏页。
 
 ## 当前功能
 
@@ -18,7 +18,7 @@
 - 索引 JPEG、PNG、WebP、GIF、BMP、TIFF、HEIC/HEIF、AVIF；实际预览格式取决于 FFmpeg 解码能力。
 - 缩略图 480px、大图预览 1920px，最多两个并发转换任务，预览缓存上限约 2 GiB。
 - 每 30 分钟扫描更新，不计算整个照片库的内容哈希，不跟随 symlink/junction。
-- 收藏只写入 Luz 自身数据库，支持跨设备读取、取消收藏、来源与日期筛选；不改原图或 EXIF。
+- 收藏按用户保存到照片目录的 `.album` JSON，支持跨设备、取消收藏、来源与日期筛选；重建索引可恢复，不改原图或 EXIF。
 - 照片支持方向键移动、Enter 打开、Esc 返回、F 收藏、/ 搜索、? 查看快捷键；手机支持四栏导航与大图横滑切换。
 - 原图支持 Range/ETag；照片、目录和 API 要求相册 owner 的 BuckyOS 会话。
 - 手机或其他电脑通过同一 Zone 地址浏览，Windows 宿主机需保持开机、已登录且磁盘可用。
@@ -31,6 +31,7 @@
 | --- | --- |
 | `library.py` | 来源管理、索引迁移、文件发现、元数据队列、年月查询与预览缓存 |
 | `album_catalog.py` | 相册目录快照、年份折叠、合集计数、日期和封面 |
+| `portable_favorites.py` | 照片指纹绑定、收藏旁车、旧收藏备份与迁移 |
 | `album_store.py` | 可携带相册 JSON、持久身份、原子写入与冲突检测 |
 | `metadata.py` | 日期解析、FFprobe 调用、拍摄时间和显示尺寸提取 |
 | `server.py` | HTTP 接口、身份验证和来源管理请求校验 |
@@ -132,23 +133,23 @@ $buckyosCli = Join-Path $env:BUCKYOS_ROOT 'bin\buckyos.cmd'
 
 从其他源码目录复制来的 `dapp_dist/` 含有旧路径的构建归属记录，CLI 会拒绝覆盖。请先将旧产物备份到 `.local/`，再重新构建；无需修改应用源码或构建归属记录。
 
-产物为 `dapp_dist/photo-album-0.4.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
+产物为 `dapp_dist/photo-album-0.5.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
 
-仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.4.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
+仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.5.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
 
 安装到目标 Zone：
 
 ```powershell
 New-Item -ItemType Directory -Force ./.local | Out-Null
-& $buckyosCli app fetch ./dapp_dist/photo-album-0.4.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.4.0.pikg --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli app fetch ./dapp_dist/photo-album-0.5.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.5.0.pikg --plan ./.local/install-plan.json --policy local-developer
 ```
 
 以上 `--plan` 是首次安装流程。升级已有应用时不传 fresh-install 计划，直接预检和安装新包：
 
 ```powershell
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.4.0.pikg --dry-run --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.4.0.pikg --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.5.0.pikg --dry-run --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.5.0.pikg --policy local-developer
 ```
 
 根据目标 Zone 的安装策略确认实际升级范围。安装后从 BuckyOS 应用列表打开 Luz，或访问 `https://photo-album.<zone>/`。
@@ -177,9 +178,11 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 
 ## 收藏与交互
 
-收藏保存在 Luz 数据目录的 `library.sqlite`，沿用 owner 登录鉴权，不写照片目录。移除来源或扫描确认照片删除时同步移除关联收藏；磁盘暂时离线不会清除。文件路径变化视为新照片，收藏不会自动跟随移动。当前仅支持相册 owner，共享同一账号的设备会看到相同收藏。
+收藏随照片目录保存在 `.album/users/<owner_key>/favorites/<asset_id>.json`，原版和编辑版共享持久身份。新收藏先写文件并回读确认，SQLite用于查询；取消收藏保留明确的false记录。整个目录与旁车复制到新位置，以同一用户/Zone的新索引导入后可以恢复；移除来源不删除旁车。详见 [可携带收藏](docs/portable-favorites.md)。
 
-0.4.0 使用 schema 6；从 schema 5 升级前生成 `library-v5-backup.sqlite`，从 schema 4 升级前生成 `library-v4-backup.sqlite`，从 schema 3 升级前生成 `library-v3-backup.sqlite`。从 v1/v2 直接升级保留对应旧版备份。回滚应停止后台并恢复升级前代码和数据库，不能让旧代码打开新版数据库。升级前额外备份运行目录的代码、配置与数据库；原图和可再生预览缓存无需复制。收藏 API、失败处理、键盘与性能复现见 [收藏与体验验收](docs/favorites.md)。
+旧收藏升级前备份为 `library-v6-backup.sqlite` 并导出 `favorites-v6-export.json`，逐条迁移，成功前保留旧记录。离线或只读目录会显示待迁移状态，设置页可以重试；迁移完成前暂不允许移除对应来源。新收藏写入失败不会静默存回私有数据库。
+
+0.5.0 使用 schema 7；从 schema 6 升级前生成 `library-v6-backup.sqlite`，从 schema 5 升级前生成 `library-v5-backup.sqlite`，从 schema 4 升级前生成 `library-v4-backup.sqlite`，从 schema 3 升级前生成 `library-v3-backup.sqlite`。从 v1/v2 直接升级保留对应旧版备份。回滚应停止后台并恢复升级前代码和数据库，不能让旧代码打开新版数据库。升级前额外备份运行目录的代码、配置与数据库；原图和可再生预览缓存无需复制。收藏 API、失败处理、键盘与性能复现见 [收藏与体验验收](docs/favorites.md)。
 
 ## 测试
 
@@ -188,7 +191,7 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 ```powershell
 $env:PHOTO_TEST_FFMPEG = Join-Path $env:BUCKYOS_ROOT 'tools\store\ext-core\conda\Library\bin\ffmpeg.exe'
 $env:PHOTO_TEST_GATEWAY = Join-Path $env:BUCKYOS_ROOT 'bin\cyfs-gateway\cyfs_gateway.exe'
-python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums test_favorites test_heif test_edits test_album_metadata
+python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums test_favorites test_heif test_edits test_album_metadata test_portable_favorites
 node --check web/app.js
 node --check web/timeline.js
 node --check web/albums.js
@@ -224,12 +227,12 @@ node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mj
 同一目录中明确配对的 `IMG_9281.HEIC` 和 `IMG_E9281.HEIC` 只展示编辑版；没有实际编辑图的 `.AAE` 不会导致原图被隐藏。相册封面、计数、搜索、时间轴和收藏使用一致的可见照片集合。迁移、识别边界和复现见 [编辑版与原图查看](docs/edited-photos.md)。
 
 
-## 可携带相册信息 0.4.0
+## 可携带相册信息
 
 进入标准相册或合集，点击“编辑相册”可修改显示名称、说明及封面。封面可从当前相册和子相册中搜索、分页挑选，也可恢复自动选择。名称不改真实文件夹名称，原照片字节不变。
 
 明确保存时才创建 `.album/album.json`；指定封面所需的独立身份按需写入照片所在目录的 `.album/items/<UUID>.json`。这些是用户数据，应随照片目录备份；移除 Luz 来源不会删除它们。SQLite 只缓存这部分信息，复制目录后用新索引导入可恢复。只读来源仍可浏览，保存失败不会静默写到应用私有数据库。
 
-遇到其他程序修改 manifest，保存返回冲突并保留草稿，需要重新加载；不支持的版本和坏文件不会覆盖。已有收藏目前仍在 Luz 数据库，照片 XMP 注释尚未实现，分别属于下一阶段。
+遇到其他程序修改 manifest，保存返回冲突并保留草稿，需要重新加载；不支持的版本和坏文件不会覆盖。0.5.0 的收藏也随目录保存；照片 XMP 注释属于后续阶段。
 
 完整设计见 [可携带相册数据设计](docs/portable-album-data.md)，字段和读写约定见 [相册 manifest v1](docs/album-manifest.md)。本地示例交互：`python tools/album_metadata_fixture.py`，只使用 `.local/album-metadata-demo` 的示例照片。

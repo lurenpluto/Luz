@@ -23,9 +23,9 @@ class DemoLibrary(Library):
 
 class DemoHandler(Handler):
     def do_POST(self):
-        if self.path == '/photo-album/api/album-metadata':
+        if self.path == '/photo-album/api/album-metadata' or self.path.startswith('/photo-album/api/favorites/'):
             return super().do_POST()
-        return self.response(403,{'error':'演示只允许修改示例相册信息。'})
+        return self.response(403,{'error':'演示只允许修改示例相册信息与收藏。'})
 
 
 def main():

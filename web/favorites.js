@@ -18,7 +18,8 @@ class LuzFavorites {
     try {
       const result = await this.api('favorites/' + item.id);
       if (request !== this.request) return;
-      item.favorite = result.favorite;
+      item.favorite = result.favorite; item.favoriteRevision = result.revision;
+      if (result.warning) this.message.textContent = result.warning;
     } catch (error) {
       if (request !== this.request) return;
       this.unavailable = true; this.message.textContent = '无法确认收藏状态，请重试。';
@@ -32,14 +33,18 @@ class LuzFavorites {
     if (!item || this.loading || this.unavailable || this.pending.has(item.id)) return;
     this.pending.add(item.id); this.message.textContent = '正在保存…'; this.render();
     try {
-      const result = await this.api('favorites/' + item.id, {favorite: !item.favorite});
-      item.favorite = result.favorite;
-      if (this.item?.id === item.id) this.item.favorite = result.favorite;
+      const result = await this.api('favorites/' + item.id, {favorite: !item.favorite, revision: item.favoriteRevision || 'missing'});
+      item.favorite = result.favorite; item.favoriteRevision = result.revision;
+      if (this.item?.id === item.id) { this.item.favorite = result.favorite; this.item.favoriteRevision = result.revision; }
       this.onChange(result);
-      if (this.item?.id === item.id) this.message.textContent = result.favorite ? '已收藏，原照片保持不变' : '已取消收藏';
+      if (this.item?.id === item.id) this.message.textContent = result.favorite ? '收藏已随照片目录保存，原照片保持不变' : '已取消收藏';
     } catch (error) {
       if (this.item?.id === item.id) {
         this.message.textContent = '收藏未保存：' + error.message;
+        if (error.status === 409) {
+          this.unavailable = true;
+          const retry = document.createElement('button'); retry.textContent = '重新读取收藏'; retry.onclick = () => this.show(item); this.message.append(retry);
+        }
         if (error.login) this.onError(error);
       }
     } finally { this.pending.delete(item.id); this.render(); }

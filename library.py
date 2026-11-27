@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 
 from album_catalog import AlbumCatalog
 from album_store import AlbumStore, AlbumDataError, resolve_cover
+from portable_favorites import PortableFavorites, initialize as initialize_favorites, migration_status, principal
 from metadata import HEIF_EXTENSIONS, MetadataCancelled, MetadataError, fallback_metadata, read_metadata
 
 
@@ -33,7 +34,7 @@ class SourceError(ValueError):
 
 
 class Library:
-    def __init__(self, root, data, ffmpeg, cache_bytes=2 * 1024**3):
+    def __init__(self, root, data, ffmpeg, cache_bytes=2 * 1024**3, owner=None):
         self.data = Path(data).resolve()
         if root:
             self._separate(Path(root).resolve())
@@ -56,6 +57,7 @@ class Library:
         self.metadata_wake = threading.Event()
         self.host = platform.node() or "运行 Luz 的电脑"
         self._initialize(root)
+        self.portable = PortableFavorites(self, owner or principal())
         self.prune_cache()
         self.metadata_thread = threading.Thread(target=self._metadata_worker, name='luz-metadata', daemon=True)
         self.metadata_thread.start()
@@ -98,6 +100,11 @@ class Library:
                         db.backup(destination)
             if db.execute("PRAGMA table_info(photo_edits)").fetchall() and not db.execute("PRAGMA table_info(album_manifests)").fetchall():
                 backup = self.data / 'library-v5-backup.sqlite'
+                if not backup.exists():
+                    with contextlib.closing(sqlite3.connect(backup)) as destination:
+                        db.backup(destination)
+            if db.execute("PRAGMA table_info(album_manifests)").fetchall() and not db.execute("PRAGMA table_info(favorite_migration)").fetchall():
+                backup = self.data / 'library-v6-backup.sqlite'
                 if not backup.exists():
                     with contextlib.closing(sqlite3.connect(backup)) as destination:
                         db.backup(destination)
@@ -160,7 +167,8 @@ class Library:
                 source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,folder TEXT NOT NULL,
                 asset_id TEXT NOT NULL,revision TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(source_id,folder,asset_id))""")
             db.execute('CREATE INDEX IF NOT EXISTS album_assets_identity ON album_assets(source_id,asset_id)')
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','6')")
+            initialize_favorites(db)
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','7')")
             db.execute("DELETE FROM settings WHERE key='root'")
             db.execute("UPDATE sources SET state='queued' WHERE state='scanning'")
 
@@ -380,6 +388,8 @@ class Library:
         with self.lock, self.db() as db:
             if not db.execute("SELECT id FROM sources WHERE id=?", (ident,)).fetchone():
                 raise SourceError("该照片来源已被移除。", 404)
+            if db.execute("SELECT 1 FROM favorite_migration WHERE source_id=? AND state!='done' LIMIT 1",(ident,)).fetchone():
+                raise SourceError('此来源还有未迁移的收藏，请先完成迁移；旧收藏备份已保留。',409)
             if ident in self.tasks:
                 self.tasks[ident][1].set()
             db.execute("DELETE FROM sources WHERE id=?", (ident,))
@@ -430,6 +440,7 @@ class Library:
         except SourceError:
             self._update(ident, state="offline", error="目录不可用，请检查磁盘连接和读取权限。", revision=time.time_ns())
             return
+        self.portable.migrate_source(ident)
         self._update(ident, state="scanning", scanned=0, errors=0, error="")
         generation = str(time.time_ns())
         stack, batch, folders, sidecars = [root], [], [], []
@@ -501,6 +512,7 @@ class Library:
                 self._sync_album_folder(ident, relative_folder)
                 with self.lock, self.db() as db:
                     self._reconcile_edits(db, ident, relative_folder)
+                self.portable.sync_folder(ident, relative_folder, maintain=True)
             except OSError:
                 errors += 1
         if not save() or cancel.is_set() or self.stop.is_set():
@@ -514,10 +526,10 @@ class Library:
             if cancel.is_set() or self.stop.is_set():
                 return
             if not errors:
-                db.execute("DELETE FROM photos WHERE source_id=? AND generation!=?", (ident, generation))
+                db.execute("DELETE FROM photos WHERE source_id=? AND generation!=? AND id NOT IN (SELECT photo_id FROM favorite_migration WHERE state!='done')", (ident, generation))
                 db.execute("DELETE FROM folders WHERE source_id=? AND generation!=?", (ident, generation))
                 db.execute("DELETE FROM photo_sidecars WHERE source_id=? AND generation!=?", (ident, generation))
-                for table in ('album_manifests', 'album_assets'):
+                for table in ('album_manifests', 'album_assets', 'asset_files', 'portable_favorites', 'favorite_sync'):
                     db.execute(f"DELETE FROM {table} WHERE source_id=? AND folder!='' AND NOT EXISTS(SELECT 1 FROM folders f WHERE f.source_id={table}.source_id AND f.path={table}.folder)", (ident,))
             self._reconcile_edits(db, ident)
             db.execute("""UPDATE sources SET state=?,last_scan=?,errors=?,error=?,revision=? WHERE id=?""",
@@ -561,7 +573,9 @@ class Library:
             raise SourceError("该照片来源已被移除。", 404)
         with self.db() as db:
             favorites_revision = self._favorites_revision(db)
-        return {"favorites_revision": favorites_revision, "favorite_total": sum(s["favorite_total"] for s in selected),
+            migration = migration_status(db)
+            migration['error'] = getattr(getattr(self, 'portable', None), 'export_error', '')
+        return {"favorite_migration": migration, "favorites_revision": favorites_revision, "favorite_total": sum(s["favorite_total"] for s in selected),
                 "sources": sources, "host": self.host, "total": sum(s["total"] for s in selected),
                 "all_total": sum(s["total"] for s in sources), "scanning": any(s["state"] in ("queued", "scanning") for s in selected),
                 "metadata": {"pending": sum(s["metadata_pending"] for s in selected),
@@ -570,7 +584,7 @@ class Library:
                 "indexing": any(s["metadata_pending"] and s["state"] != "offline" for s in selected),
                 "read_only": True, "revision": ":".join(f"{s['id']}:{s['revision']}" for s in selected)}
 
-    def _sync_album_folder(self, source_id, folder):
+    def _sync_album_folder(self, source_id, folder, bump_revision=True):
         source = self.source(source_id)
         store = AlbumStore(source['root'])
         error, assets = '', None
@@ -600,7 +614,7 @@ class Library:
                     db.execute('DELETE FROM album_assets WHERE source_id=? AND folder=?', (source_id, folder))
                     db.executemany('INSERT INTO album_assets VALUES (?,?,?,?,?)', [(source_id, folder, ident, *values) for ident, values in assets.items()])
                     changed = True
-            if changed:
+            if changed and bump_revision:
                 db.execute('UPDATE sources SET revision=? WHERE id=?', (time.time_ns(), source_id))
 
     def _album_store(self, source_id, folder):
@@ -622,11 +636,13 @@ class Library:
             with self.db() as db:
                 row = db.execute('SELECT * FROM album_manifests WHERE source_id=? AND folder=?', (source_id, folder)).fetchone()
                 data = json.loads(row['payload']) if row and row['payload'] else {}
+            self.portable.sync_folder(source_id,folder)
             hint = (data.get('cover') or {}).get('path_hint')
             if hint:
                 target = '/'.join(part for part in [folder, hint.rpartition('/')[0]] if part)
                 if target != folder:
                     self._sync_album_folder(source_id, target)
+                    self.portable.sync_folder(source_id, target)
             with self.db() as db:
                 assets = {}
                 for asset in db.execute('SELECT * FROM album_assets WHERE source_id=? AND asset_id=?', (source_id, (data.get('cover') or {}).get('asset_id', ''))):
@@ -678,28 +694,7 @@ class Library:
                 if selected is None:
                     data.pop('cover', None)
                 else:
-                    with self.db() as db:
-                        pair = db.execute('SELECT original_id,edited_id FROM photo_edits WHERE original_id=? OR edited_id=?', (selection, selection)).fetchone()
-                        ids = tuple(pair) if pair else (selection,)
-                    files = []
-                    for ident in ids:
-                        row, path = self.photo(ident)
-                        before = path.stat()
-                        digest = hashlib.sha256()
-                        with path.open('rb') as stream:
-                            for block in iter(lambda: stream.read(1024 * 1024), b''):
-                                digest.update(block)
-                        after = path.stat()
-                        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-                            raise SourceError('照片在读取时发生变化，请重试。', 409)
-                        files.append({'path': row['name'], 'size': after.st_size, 'sha256': digest.hexdigest()})
-                    selected_file = next(file for file in files if file['path'] == selected['name'])
-                    matches = [asset for asset, etag in store.assets(image_folder) if any(file['path'] == selected_file['path'] and file['sha256'] == selected_file['sha256'] for file in asset['files'])]
-                    if len(matches) > 1:
-                        raise SourceError('这张照片存在多个持久身份，请先整理重复的身份记录。', 409)
-                    asset = matches[0] if matches else {'schema_version': 1, 'asset_id': str(uuid.uuid4()), 'files': files, 'preferred_file': files[-1]['path']}
-                    if not matches:
-                        store.write(image_folder, asset['asset_id'] + '.json', asset, 'missing', asset=True)
+                    asset, _ = self.portable.ensure_asset(store,image_folder,selection)
                     hint = PurePosixPath(selected['path']).relative_to(PurePosixPath(folder or '.')).as_posix()
                     data['cover'] = {'asset_id': asset['asset_id'], 'path_hint': hint, 'variant': 'preferred'}
             store.write(folder, 'album.json', data, revision)
@@ -832,30 +827,33 @@ class Library:
     def _favorites_revision(self, db):
         return db.execute("SELECT value FROM settings WHERE key='favorites_revision'").fetchone()[0]
 
-    def favorite(self, ident, value=None):
+    def favorite(self, ident, value=None, revision=None):
         if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
             raise SourceError("照片不存在。", 404)
         if value is not None and type(value) is not bool:
             raise SourceError("收藏状态必须是布尔值。")
-        with self.db() as db:
-            db.execute("BEGIN IMMEDIATE" if value is not None else "BEGIN")
-            photo = db.execute("SELECT source_id FROM photos WHERE id=?", (ident,)).fetchone()
-            if not photo:
-                raise SourceError("照片记录已移除。", 404)
-            pair = db.execute("SELECT original_id,edited_id FROM photo_edits WHERE original_id=? OR edited_id=?", (ident, ident)).fetchone()
-            ids = tuple(pair) if pair else (ident,)
+        try:
             if value is not None:
-                if value:
-                    changed = db.executemany("INSERT OR IGNORE INTO favorites VALUES (?,?)", [(item, time.time_ns()) for item in ids]).rowcount
-                else:
-                    changed = db.executemany("DELETE FROM favorites WHERE photo_id=?", [(item,) for item in ids]).rowcount
-                if changed:
-                    db.execute("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='favorites_revision'")
+                self.portable.set(ident,value,revision)
+            photo, asset_id, record, warning = self.portable.details(ident)
+        except AlbumDataError as error:
+            raise SourceError(str(error),error.status) from error
+        except FileNotFoundError as error:
+            raise SourceError('照片记录或文件暂不可用。',404) from error
+        with self.db() as db:
             saved = bool(db.execute("SELECT 1 FROM favorites WHERE photo_id=?", (ident,)).fetchone())
             total = db.execute("SELECT count(*) FROM favorites f JOIN visible_photos p ON p.id=f.photo_id").fetchone()[0]
             source_total = db.execute("SELECT count(*) FROM favorites f JOIN visible_photos p ON p.id=f.photo_id WHERE p.source_id=?", (photo['source_id'],)).fetchone()[0]
             return {"id": ident, "favorite": saved, "source_id": photo['source_id'], "source_favorite_total": source_total,
-                    "favorite_total": total, "favorites_revision": self._favorites_revision(db)}
+                    "favorite_total": total, "favorites_revision": self._favorites_revision(db),
+                    "asset_id":asset_id,"revision":record['revision'] if record else 'missing',"warning":warning}
+
+    def retry_favorite_migration(self):
+        self.portable.export_legacy()
+        for source in self.sources():
+            self.request_scan(source['id'])
+        with self.db() as db:
+            return migration_status(db)
 
     def safe_path(self, relative, source_id):
         source = self.source(source_id)
