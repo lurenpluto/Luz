@@ -471,7 +471,7 @@ class PayloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             (root / "container").mkdir()
-            for filename in ("server.py", "library.py", "metadata.py", "album_catalog.py", "LICENSE", "NOTICE"):
+            for filename in ("server.py", "library.py", "metadata.py", "album_catalog.py", "album_store.py", "LICENSE", "NOTICE"):
                 shutil.copy2(source / filename, root / filename)
             shutil.copytree(source / "web", root / "web")
             for filename in ("main.py", "prepare.py"):
@@ -480,8 +480,9 @@ class PayloadTests(unittest.TestCase):
                            check=True, capture_output=True, timeout=10)
             payload = root / ".local" / "container-project" / "payload"
             self.assertTrue((payload / "web" / "albums.js").is_file())
+            self.assertTrue((payload / "web" / "album-editor.js").is_file())
             self.assertTrue((payload / "web" / "favorites.js").is_file())
-            subprocess.run([sys.executable, "-c", "import metadata, album_catalog, library, server"],
+            subprocess.run([sys.executable, "-c", "import metadata, album_catalog, album_store, library, server"],
                            cwd=payload, check=True, capture_output=True, timeout=10)
 
 

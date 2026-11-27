@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import platform
 import re
@@ -10,9 +11,10 @@ import subprocess
 import threading
 import time
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from album_catalog import AlbumCatalog
+from album_store import AlbumStore, AlbumDataError, resolve_cover
 from metadata import HEIF_EXTENSIONS, MetadataCancelled, MetadataError, fallback_metadata, read_metadata
 
 
@@ -89,6 +91,16 @@ class Library:
                 if not backup.exists():
                     with contextlib.closing(sqlite3.connect(backup)) as destination:
                         db.backup(destination)
+            if db.execute("PRAGMA table_info(favorites)").fetchall() and not db.execute("PRAGMA table_info(photo_edits)").fetchall():
+                backup = self.data / "library-v4-backup.sqlite"
+                if not backup.exists():
+                    with contextlib.closing(sqlite3.connect(backup)) as destination:
+                        db.backup(destination)
+            if db.execute("PRAGMA table_info(photo_edits)").fetchall() and not db.execute("PRAGMA table_info(album_manifests)").fetchall():
+                backup = self.data / 'library-v5-backup.sqlite'
+                if not backup.exists():
+                    with contextlib.closing(sqlite3.connect(backup)) as destination:
+                        db.backup(destination)
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY,value TEXT NOT NULL)")
@@ -140,9 +152,58 @@ class Library:
             self._repair_heif_metadata(db)
             db.execute("CREATE TABLE IF NOT EXISTS favorites (photo_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,created_at INTEGER NOT NULL)")
             db.execute("INSERT OR IGNORE INTO settings VALUES ('favorites_revision','0')")
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','4')")
+            self._initialize_edits(db)
+            db.execute("""CREATE TABLE IF NOT EXISTS album_manifests (
+                source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,folder TEXT NOT NULL,
+                revision TEXT NOT NULL,payload TEXT,error TEXT NOT NULL DEFAULT '',PRIMARY KEY(source_id,folder))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS album_assets (
+                source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,folder TEXT NOT NULL,
+                asset_id TEXT NOT NULL,revision TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(source_id,folder,asset_id))""")
+            db.execute('CREATE INDEX IF NOT EXISTS album_assets_identity ON album_assets(source_id,asset_id)')
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','6')")
             db.execute("DELETE FROM settings WHERE key='root'")
             db.execute("UPDATE sources SET state='queued' WHERE state='scanning'")
+
+    def _initialize_edits(self, db):
+        initialized = bool(db.execute("PRAGMA table_info(photo_edits)").fetchall())
+        db.execute("""CREATE TABLE IF NOT EXISTS photo_edits (
+            original_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+            edited_id TEXT NOT NULL UNIQUE REFERENCES photos(id) ON DELETE CASCADE)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS photo_sidecars (
+            source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,stem TEXT NOT NULL,generation TEXT NOT NULL,
+            PRIMARY KEY(source_id,folder,stem))""")
+        db.execute("""CREATE VIEW IF NOT EXISTS visible_photos AS SELECT p.* FROM photos p
+            WHERE NOT EXISTS(SELECT 1 FROM photo_edits e WHERE e.original_id=p.id)""")
+        if not initialized:
+            for row in db.execute("SELECT id FROM sources").fetchall():
+                self._reconcile_edits(db, row['id'])
+
+    def _reconcile_edits(self, db, source_id, folder=None):
+        clause, args = "source_id=?", [source_id]
+        if folder is not None:
+            clause += " AND folder=?"
+            args.append(folder)
+        groups = {}
+        for row in db.execute("SELECT id,folder,name FROM photos WHERE " + clause, args):
+            match = re.fullmatch(r'IMG_(E?)([0-9]{4})', PurePosixPath(row['name']).stem, re.I)
+            if match:
+                pair = groups.setdefault((row['folder'], match[2]), [[], []])
+                pair[bool(match[1])].append(row['id'])
+        desired = {(a[0], b[0]) for a, b in groups.values() if len(a) == len(b) == 1}
+        existing = {tuple(row) for row in db.execute("SELECT original_id,edited_id FROM photo_edits WHERE original_id IN (SELECT id FROM photos WHERE " + clause + ")", args)}
+        if desired == existing:
+            return
+        db.executemany("DELETE FROM photo_edits WHERE original_id=? AND edited_id=?", existing - desired)
+        db.executemany("INSERT INTO photo_edits VALUES (?,?)", desired - existing)
+        mirrored = 0
+        for original, edited in desired - existing:
+            saved = db.execute("SELECT min(created_at) FROM favorites WHERE photo_id IN (?,?)", (original, edited)).fetchone()[0]
+            if saved is not None:
+                mirrored += db.executemany("INSERT OR IGNORE INTO favorites VALUES (?,?)", [(original, saved), (edited, saved)]).rowcount
+        if mirrored:
+            db.execute("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='favorites_revision'")
+        db.execute("UPDATE sources SET revision=? WHERE id=?", (time.time_ns(), source_id))
 
     def _initialize_metadata(self, db):
         columns = {row["name"] for row in db.execute("PRAGMA table_info(photos)")}
@@ -181,7 +242,7 @@ class Library:
             try:
                 with self.db() as db:
                     sources = db.execute("""SELECT s.id FROM sources s WHERE s.state!='offline'
-                        AND EXISTS(SELECT 1 FROM photos p WHERE p.source_id=s.id AND p.metadata_state='pending')
+                        AND EXISTS(SELECT 1 FROM visible_photos p WHERE p.source_id=s.id AND p.metadata_state='pending')
                         ORDER BY s.rowid""").fetchall()
                 if not sources:
                     self.metadata_wake.wait(30)
@@ -200,7 +261,7 @@ class Library:
         except SourceError:
             return
         with self.db() as db:
-            rows = db.execute("""SELECT * FROM photos WHERE source_id=? AND metadata_state='pending'
+            rows = db.execute("""SELECT * FROM visible_photos WHERE source_id=? AND metadata_state='pending'
                 ORDER BY timeline_at DESC,id LIMIT 16""", (source_id,)).fetchall()
         results, last_save = [], time.monotonic()
         for row in rows:
@@ -289,7 +350,7 @@ class Library:
                 coalesce(sum(p.metadata_state='ready'),0) AS metadata_ready,
                 coalesce(sum(p.metadata_state='error'),0) AS metadata_failed,
                 count(f.photo_id) AS favorite_total
-                FROM sources s LEFT JOIN photos p ON p.source_id=s.id LEFT JOIN favorites f ON f.photo_id=p.id GROUP BY s.id ORDER BY s.rowid""")]
+                FROM sources s LEFT JOIN visible_photos p ON p.source_id=s.id LEFT JOIN favorites f ON f.photo_id=p.id GROUP BY s.id ORDER BY s.rowid""")]
 
     def add_source(self, path, name, recursive=True):
         root = self._directory(path)
@@ -371,7 +432,7 @@ class Library:
             return
         self._update(ident, state="scanning", scanned=0, errors=0, error="")
         generation = str(time.time_ns())
-        stack, batch, folders = [root], [], []
+        stack, batch, folders, sidecars = [root], [], [], []
         scanned, errors = 0, 0
         last_save = time.monotonic()
 
@@ -392,9 +453,11 @@ class Library:
                     timeline_at,photo_date,date_source,date_precision) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(source_id,path) DO UPDATE SET """ + ",".join(updates), batch)
                 db.executemany("INSERT OR REPLACE INTO folders VALUES (?,?,?,?,?)", folders)
+                db.executemany("INSERT OR REPLACE INTO photo_sidecars VALUES (?,?,?,?)", sidecars)
                 db.execute("UPDATE sources SET scanned=?,errors=?,revision=? WHERE id=?", (scanned, errors, time.time_ns(), ident))
             batch.clear()
             folders.clear()
+            sidecars.clear()
             last_save = time.monotonic()
             self.metadata_wake.set()
             return True
@@ -410,6 +473,8 @@ class Library:
                         if cancel.is_set() or self.stop.is_set():
                             return
                         path = Path(entry.path)
+                        if entry.name == '.album':
+                            continue
                         if entry.is_symlink() or linked(path):
                             continue
                         if entry.is_dir(follow_symlinks=False) and source["recursive"]:
@@ -424,9 +489,18 @@ class Library:
                             batch.append((photo_id, ident, rel, rel.rpartition("/")[0], entry.name, stat.st_size, stat.st_mtime_ns, generation,
                                           dates["timeline_at"], dates["photo_date"], dates["date_source"], dates["date_precision"]))
                             scanned += 1
-                        if len(batch) >= 200 or len(folders) >= 200 or (batch and scanned == 1) or ((batch or folders) and time.monotonic() - last_save >= .25):
+                        elif entry.is_file(follow_symlinks=False) and path.suffix.lower() == '.aae':
+                            rel = path.relative_to(root).as_posix()
+                            sidecars.append((ident, rel.rpartition('/')[0], path.stem.casefold(), generation))
+                        if len(batch) >= 200 or len(folders) >= 200 or len(sidecars) >= 200 or (batch and scanned == 1) or ((batch or folders or sidecars) and time.monotonic() - last_save >= .25):
                             if not save():
                                 return
+                if not save():
+                    return
+                relative_folder = folder.relative_to(root).as_posix() if folder != root else ''
+                self._sync_album_folder(ident, relative_folder)
+                with self.lock, self.db() as db:
+                    self._reconcile_edits(db, ident, relative_folder)
             except OSError:
                 errors += 1
         if not save() or cancel.is_set() or self.stop.is_set():
@@ -442,6 +516,10 @@ class Library:
             if not errors:
                 db.execute("DELETE FROM photos WHERE source_id=? AND generation!=?", (ident, generation))
                 db.execute("DELETE FROM folders WHERE source_id=? AND generation!=?", (ident, generation))
+                db.execute("DELETE FROM photo_sidecars WHERE source_id=? AND generation!=?", (ident, generation))
+                for table in ('album_manifests', 'album_assets'):
+                    db.execute(f"DELETE FROM {table} WHERE source_id=? AND folder!='' AND NOT EXISTS(SELECT 1 FROM folders f WHERE f.source_id={table}.source_id AND f.path={table}.folder)", (ident,))
+            self._reconcile_edits(db, ident)
             db.execute("""UPDATE sources SET state=?,last_scan=?,errors=?,error=?,revision=? WHERE id=?""",
                        ("error" if errors else "ready", int(time.time()), errors,
                         "部分目录无法读取，已保留未确认的照片记录。" if errors else "", time.time_ns(), ident))
@@ -492,6 +570,145 @@ class Library:
                 "indexing": any(s["metadata_pending"] and s["state"] != "offline" for s in selected),
                 "read_only": True, "revision": ":".join(f"{s['id']}:{s['revision']}" for s in selected)}
 
+    def _sync_album_folder(self, source_id, folder):
+        source = self.source(source_id)
+        store = AlbumStore(source['root'])
+        error, assets = '', None
+        with self.db() as db:
+            old = db.execute('SELECT * FROM album_manifests WHERE source_id=? AND folder=?', (source_id, folder)).fetchone()
+        payload, revision = (old['payload'], old['revision']) if old else (None, 'missing')
+        try:
+            data, revision = store.album(folder)
+            payload = json.dumps(data, ensure_ascii=False) if data else None
+            assets = {data['asset_id']: (etag, json.dumps(data, ensure_ascii=False)) for data, etag in store.assets(folder)}
+        except (AlbumDataError, OSError) as failure:
+            error = str(failure) if isinstance(failure, AlbumDataError) else '元数据暂不可读，请检查目录和权限。'
+        with self.lock, self.db() as db:
+            if not db.execute('SELECT 1 FROM sources WHERE id=?', (source_id,)).fetchone():
+                return
+            changed = False
+            current = db.execute('SELECT revision,payload,error FROM album_manifests WHERE source_id=? AND folder=?', (source_id, folder)).fetchone()
+            desired = (revision, payload, error)
+            if payload is None and not error:
+                changed = bool(db.execute('DELETE FROM album_manifests WHERE source_id=? AND folder=?', (source_id, folder)).rowcount)
+            elif not current or tuple(current) != desired:
+                db.execute('INSERT OR REPLACE INTO album_manifests VALUES (?,?,?,?,?)', (source_id, folder, *desired))
+                changed = True
+            if assets is not None:
+                current_assets = {row['asset_id']: (row['revision'], row['payload']) for row in db.execute('SELECT * FROM album_assets WHERE source_id=? AND folder=?', (source_id, folder))}
+                if assets != current_assets:
+                    db.execute('DELETE FROM album_assets WHERE source_id=? AND folder=?', (source_id, folder))
+                    db.executemany('INSERT INTO album_assets VALUES (?,?,?,?,?)', [(source_id, folder, ident, *values) for ident, values in assets.items()])
+                    changed = True
+            if changed:
+                db.execute('UPDATE sources SET revision=? WHERE id=?', (time.time_ns(), source_id))
+
+    def _album_store(self, source_id, folder):
+        if not isinstance(source_id, str) or not re.fullmatch(r'[0-9a-f]{32}', source_id):
+            raise SourceError('照片来源无效。')
+        source = self.source(source_id)
+        store = AlbumStore(source['root'])
+        store.directory(folder)
+        if folder:
+            with self.db() as db:
+                if not db.execute('SELECT 1 FROM folders WHERE source_id=? AND path=?', (source_id, folder)).fetchone():
+                    raise SourceError('这个相册尚未收录，请先刷新来源。', 404)
+        return store
+
+    def album_metadata(self, source_id, folder):
+        try:
+            self._album_store(source_id, folder)
+            self._sync_album_folder(source_id, folder)
+            with self.db() as db:
+                row = db.execute('SELECT * FROM album_manifests WHERE source_id=? AND folder=?', (source_id, folder)).fetchone()
+                data = json.loads(row['payload']) if row and row['payload'] else {}
+            hint = (data.get('cover') or {}).get('path_hint')
+            if hint:
+                target = '/'.join(part for part in [folder, hint.rpartition('/')[0]] if part)
+                if target != folder:
+                    self._sync_album_folder(source_id, target)
+            with self.db() as db:
+                assets = {}
+                for asset in db.execute('SELECT * FROM album_assets WHERE source_id=? AND asset_id=?', (source_id, (data.get('cover') or {}).get('asset_id', ''))):
+                    assets.setdefault((source_id, asset['asset_id']), []).append((asset['folder'], json.loads(asset['payload'])))
+                resolved = resolve_cover(db, source_id, folder, data.get('cover'), assets)
+            return {'source_id': source_id, 'path': folder, 'revision': row['revision'] if row else 'missing',
+                'album_id': data.get('album_id'), 'title': data.get('title', ''), 'description': data.get('description', ''),
+                'cover': data.get('cover'), 'cover_photo_id': resolved['id'] if resolved else None,
+                'cover_missing': bool(data.get('cover') and not resolved), 'metadata_error': row['error'] if row else ''}
+        except AlbumDataError as error:
+            raise SourceError(str(error), error.status) from error
+
+    def save_album_metadata(self, source_id, folder, revision, changes):
+        try:
+            with self.lock:
+                return self._save_album_metadata(source_id, folder, revision, changes)
+        except AlbumDataError as error:
+            raise SourceError(str(error), error.status) from error
+
+    def _save_album_metadata(self, source_id, folder, revision, changes):
+        if not isinstance(revision, str) or not revision or not isinstance(changes, dict) or set(changes) - {'title', 'description', 'cover_photo_id'}:
+            raise SourceError('请提供有效的相册修改和版本。')
+        for key, limit in [('title', 120), ('description', 4000)]:
+            if key in changes and (not isinstance(changes[key], str) or len(changes[key]) > limit or any(ord(c) < 32 and c not in '\n\t\r' for c in changes[key])):
+                raise SourceError('相册名称最多120字，说明最多4000字。')
+        store = self._album_store(source_id, folder)
+        selection = changes.get('cover_photo_id')
+        selected, image_folder = None, folder
+        if selection is not None:
+            if not isinstance(selection, str) or not re.fullmatch(r'[0-9a-f]{32}', selection):
+                raise SourceError('封面照片无效。')
+            selected = self.photo_row(selection)
+            if selected['source_id'] != source_id or (folder and selected['folder'] != folder and not selected['folder'].startswith(folder + '/')):
+                raise SourceError('封面必须来自当前相册或其子相册。', 403)
+            image_folder = selected['folder']
+        with store.locks([folder, image_folder]):
+            data, current = store.album(folder)
+            if current != revision:
+                raise SourceError('相册数据已被修改，请重新加载后再保存。', 409)
+            data = data or {'schema_version': 1, 'album_id': str(uuid.uuid4())}
+            for key in ('title', 'description'):
+                if key in changes:
+                    value = changes[key].strip()
+                    if value:
+                        data[key] = value
+                    else:
+                        data.pop(key, None)
+            if 'cover_photo_id' in changes:
+                if selected is None:
+                    data.pop('cover', None)
+                else:
+                    with self.db() as db:
+                        pair = db.execute('SELECT original_id,edited_id FROM photo_edits WHERE original_id=? OR edited_id=?', (selection, selection)).fetchone()
+                        ids = tuple(pair) if pair else (selection,)
+                    files = []
+                    for ident in ids:
+                        row, path = self.photo(ident)
+                        before = path.stat()
+                        digest = hashlib.sha256()
+                        with path.open('rb') as stream:
+                            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                                digest.update(block)
+                        after = path.stat()
+                        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                            raise SourceError('照片在读取时发生变化，请重试。', 409)
+                        files.append({'path': row['name'], 'size': after.st_size, 'sha256': digest.hexdigest()})
+                    selected_file = next(file for file in files if file['path'] == selected['name'])
+                    matches = [asset for asset, etag in store.assets(image_folder) if any(file['path'] == selected_file['path'] and file['sha256'] == selected_file['sha256'] for file in asset['files'])]
+                    if len(matches) > 1:
+                        raise SourceError('这张照片存在多个持久身份，请先整理重复的身份记录。', 409)
+                    asset = matches[0] if matches else {'schema_version': 1, 'asset_id': str(uuid.uuid4()), 'files': files, 'preferred_file': files[-1]['path']}
+                    if not matches:
+                        store.write(image_folder, asset['asset_id'] + '.json', asset, 'missing', asset=True)
+                    hint = PurePosixPath(selected['path']).relative_to(PurePosixPath(folder or '.')).as_posix()
+                    data['cover'] = {'asset_id': asset['asset_id'], 'path_hint': hint, 'variant': 'preferred'}
+            store.write(folder, 'album.json', data, revision)
+        try:
+            self._sync_album_folder(source_id, image_folder)
+            return self.album_metadata(source_id, folder)
+        except Exception as error:
+            raise SourceError('相册信息已保存到目录，但索引刷新失败。请重新加载相册，不必重复保存。', 503) from error
+
     def album_view(self, source_id="", parent=None, mode="events", query="", offset=0, revision=""):
         if mode not in ("events", "years"):
             raise SourceError("相册展示方式无效。")
@@ -530,8 +747,9 @@ class Library:
         if favorites:
             where.append("p.id IN (SELECT photo_id FROM favorites)")
         if query:
-            where.append("p.path LIKE ? ESCAPE '\\'")
-            args.append("%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+            where.append("(p.path LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM photo_edits e JOIN photos original ON original.id=e.original_id WHERE e.edited_id=p.id AND original.path LIKE ? ESCAPE '\\'))")
+            term = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            args.extend((term, term))
         if year or month:
             if not re.fullmatch(r"\d{4}", str(year)) or not 1 <= int(year) <= 9999:
                 raise SourceError("年份需要是有效的四位数年份。")
@@ -562,25 +780,32 @@ class Library:
                 if order != "timeline" or not re.fullmatch(r"[0-9a-f]{32}", anchor):
                     raise SourceError("照片定位参数无效。")
                 conjunction = " AND " if clause else " WHERE "
-                target = db.execute("SELECT p.timeline_at,p.id FROM photos p" + clause + conjunction + "p.id=?", [*args, anchor]).fetchone()
+                pair = db.execute("SELECT edited_id FROM photo_edits WHERE original_id=?", (anchor,)).fetchone()
+                if pair:
+                    anchor = pair[0]
+                target = db.execute("SELECT p.timeline_at,p.id FROM visible_photos p" + clause + conjunction + "p.id=?", [*args, anchor]).fetchone()
                 if target:
-                    anchor_offset = db.execute("SELECT count(*) FROM photos p" + clause + conjunction +
+                    anchor_offset = db.execute("SELECT count(*) FROM visible_photos p" + clause + conjunction +
                         "(p.timeline_at,p.id)>(?,?)", [*args, target["timeline_at"], target["id"]]).fetchone()[0]
                     offset = anchor_offset // 60 * 60
-            total = db.execute("SELECT count(*) FROM photos p" + clause, args).fetchone()[0]
+            total = db.execute("SELECT count(*) FROM visible_photos p" + clause, args).fetchone()[0]
             previous_date = None
             if offset:
-                previous = db.execute("SELECT p.photo_date FROM photos p" + clause + " ORDER BY " + sorting +
+                previous = db.execute("SELECT p.photo_date FROM visible_photos p" + clause + " ORDER BY " + sorting +
                     " LIMIT 1 OFFSET ?", [*args, offset - 1]).fetchone()
                 previous_date = previous[0] if previous else None
             rows = db.execute("""SELECT p.id,p.name,p.folder,p.size,p.mtime,p.source_id,s.name AS source_name,s.state AS source_state,
                 p.timeline_at,p.photo_date,p.date_source,p.date_precision,p.captured_at,p.width,p.height,p.rotation,
-                p.metadata_state,p.metadata_error,EXISTS(SELECT 1 FROM favorites f WHERE f.photo_id=p.id) AS favorite
-                FROM photos p JOIN sources s ON s.id=p.source_id""" + clause + " ORDER BY " + sorting + " LIMIT 60 OFFSET ?",
+                e.original_id,o.name AS original_name,p.metadata_state,p.metadata_error,EXISTS(SELECT 1 FROM favorites f WHERE f.photo_id=p.id) AS favorite
+                FROM visible_photos p JOIN sources s ON s.id=p.source_id LEFT JOIN photo_edits e ON e.edited_id=p.id LEFT JOIN photos o ON o.id=e.original_id""" + clause + " ORDER BY " + sorting + " LIMIT 60 OFFSET ?",
                               [*args, offset]).fetchall()
+            sidecars = set()
+            for source, folder in {(row['source_id'], row['folder']) for row in rows}:
+                sidecars.update((source, folder, row[0]) for row in db.execute("SELECT stem FROM photo_sidecars WHERE source_id=? AND folder=?", (source, folder)))
         items = []
         for row in rows:
             item = dict(row)
+            item["has_aae"] = any((row['source_id'], row['folder'], PurePosixPath(name).stem.casefold()) in sidecars for name in (row['name'], row['original_name']) if name)
             item["favorite"] = bool(row["favorite"])
             item["aspect_ratio"] = row["width"] / row["height"] if row["width"] and row["height"] else None
             items.append(item)
@@ -596,7 +821,7 @@ class Library:
             rows = db.execute("""SELECT substr(p.photo_date,1,7) AS month,count(*) AS count,
                 min(p.photo_date) AS first_date,max(p.photo_date) AS last_date,
                 sum(p.metadata_state='pending') AS pending,sum(p.metadata_state='error') AS failed
-                FROM photos p""" + clause + " GROUP BY month ORDER BY month DESC", args).fetchall()
+                FROM visible_photos p""" + clause + " GROUP BY month ORDER BY month DESC", args).fetchall()
             scanning = bool(db.execute("""SELECT 1 FROM sources WHERE state IN ('queued','scanning')
                 AND (?='' OR id=?) LIMIT 1""", (source_id, source_id)).fetchone())
         items = [dict(row) for row in rows]
@@ -617,16 +842,18 @@ class Library:
             photo = db.execute("SELECT source_id FROM photos WHERE id=?", (ident,)).fetchone()
             if not photo:
                 raise SourceError("照片记录已移除。", 404)
+            pair = db.execute("SELECT original_id,edited_id FROM photo_edits WHERE original_id=? OR edited_id=?", (ident, ident)).fetchone()
+            ids = tuple(pair) if pair else (ident,)
             if value is not None:
                 if value:
-                    changed = db.execute("INSERT OR IGNORE INTO favorites VALUES (?,?)", (ident, time.time_ns())).rowcount
+                    changed = db.executemany("INSERT OR IGNORE INTO favorites VALUES (?,?)", [(item, time.time_ns()) for item in ids]).rowcount
                 else:
-                    changed = db.execute("DELETE FROM favorites WHERE photo_id=?", (ident,)).rowcount
+                    changed = db.executemany("DELETE FROM favorites WHERE photo_id=?", [(item,) for item in ids]).rowcount
                 if changed:
                     db.execute("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='favorites_revision'")
             saved = bool(db.execute("SELECT 1 FROM favorites WHERE photo_id=?", (ident,)).fetchone())
-            total = db.execute("SELECT count(*) FROM favorites").fetchone()[0]
-            source_total = db.execute("SELECT count(*) FROM favorites f JOIN photos p ON p.id=f.photo_id WHERE p.source_id=?", (photo['source_id'],)).fetchone()[0]
+            total = db.execute("SELECT count(*) FROM favorites f JOIN visible_photos p ON p.id=f.photo_id").fetchone()[0]
+            source_total = db.execute("SELECT count(*) FROM favorites f JOIN visible_photos p ON p.id=f.photo_id WHERE p.source_id=?", (photo['source_id'],)).fetchone()[0]
             return {"id": ident, "favorite": saved, "source_id": photo['source_id'], "source_favorite_total": source_total,
                     "favorite_total": total, "favorites_revision": self._favorites_revision(db)}
 
@@ -672,9 +899,9 @@ class Library:
         version = "heif-v2" if Path(row["name"]).suffix.lower() in HEIF_EXTENSIONS else "v1"
         return hashlib.sha256(f"{row['id']}:{stat.st_size if stat else row['size']}:{stat.st_mtime_ns if stat else row['mtime']}:{size}:{version}".encode()).hexdigest()
 
-    def preview(self, ident, large):
+    def preview(self, ident, large, original=False):
         row = self.photo_row(ident)
-        size = 1920 if large else 480
+        size = "full" if original else 1920 if large else 480
         indexed_key = self._cache_key(row, size)
         try:
             _, source = self.photo(ident)
@@ -699,14 +926,14 @@ class Library:
             target.parent.mkdir(exist_ok=True)
             temporary = target.with_suffix(".tmp.jpg")
             try:
-                scaling = ["-vf", f"scale={size}:{size}:force_original_aspect_ratio=decrease"]
-                if source.suffix.lower() in HEIF_EXTENSIONS:
+                scaling = [] if original else ["-vf", f"scale={size}:{size}:force_original_aspect_ratio=decrease"]
+                if not original and source.suffix.lower() in HEIF_EXTENSIONS:
                     dimensions = read_metadata(source, self.ffprobe, self.stop)
                     width, height = dimensions["width"], dimensions["height"]
                     ratio = min(1, size / max(width, height))
                     scaling = ["-s", f"{max(1, round(width * ratio))}x{max(1, round(height * ratio))}"]
                 command = [str(self.ffmpeg), "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1",
-                           "-filter_complex_threads", "1", "-i", str(source), *scaling, "-frames:v", "1", "-q:v", "4",
+                           "-filter_complex_threads", "1", "-i", str(source), *scaling, "-frames:v", "1", "-q:v", "2" if original else "4",
                            "-threads", "1", "-update", "1", "-y", str(temporary)]
                 result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=45,
                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

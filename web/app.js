@@ -1,8 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const service = '/photo-album/';
 function savedSource() { try { return localStorage.getItem('luz.source') || ''; } catch { return ''; } }
-const state = {source: savedSource(), sources: [], host: '', album: '', direct: false, albumRoute: null, favorites: false, favoritesRevision: '', favoriteDirty: false, routeKey: null, query: '', sort: 'timeline', offset: 0, next: null, total: 0, items: [], selected: 0, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
-let photoTimeline, albumBrowser, favoriteControl;
+const state = {source: savedSource(), sources: [], host: '', album: '', direct: false, albumRoute: null, favorites: false, favoritesRevision: '', favoriteDirty: false, routeKey: null, query: '', sort: 'timeline', offset: 0, next: null, total: 0, items: [], selected: 0, originalView: false, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
+let photoTimeline, albumBrowser, favoriteControl, albumEditor;
 let activeImages = 0;
 const imageQueue = [];
 const observer = new IntersectionObserver((entries) => {
@@ -197,6 +197,7 @@ function statusLabel(source) {
 function updateHeading() {
   const source = currentSource();
   $('heading').textContent = state.favorites ? '收藏' : state.album ? state.album.split('/').at(-1) : source ? source.name : '那些值得留住的时光';
+  if (state.albumRoute?.photos && albumEditor?.data?.title) $('heading').textContent = albumEditor.data.title;
   $('breadcrumb').replaceChildren();
   if (state.album) {
     $('breadcrumb').append(button(source?.name || '照片来源', () => selectScope(state.source)));
@@ -474,6 +475,7 @@ function renderPage() {
   photoTimeline?.visibility(photos);
   syncSidebar();
   state.routeKey = location.hash;
+  albumEditor?.context(route, settings);
   updateHeading(); renderGalleryState();
   if (changed && state.ready && !settings) Promise.all([refreshAlbums(), refreshPhotos(restoring)]);
 }
@@ -548,6 +550,25 @@ function openRemove(source) {
 }
 
 let legacyReturn;
+function setPhotoView(original) {
+  const item = state.items[state.selected];
+  if (!item) return;
+  state.originalView = original;
+  $('original').textContent = original ? '适应窗口' : '查看原图';
+  $('original').setAttribute('aria-pressed', String(original));
+  $('photo-container').classList.toggle('original-size', original);
+  $('photo-container').scrollTop = $('photo-container').scrollLeft = 0;
+  $('original-message').hidden = !original;
+  const converted = !/\.(jpe?g|png|webp|gif)$/i.test(item.name);
+  $('original-message').textContent = original ? (converted ? '原尺寸 JPEG 展示 · 滚动或滑动查看细节；下载保留原文件格式。' : '原尺寸展示 · 滚动或滑动查看细节。') : '';
+  $('photo-loading').textContent = original ? '正在读取原尺寸照片…' : '正在读取照片…';
+  $('photo-loading').hidden = false;
+  $('photo').hidden = true;
+  $('photo').onload = () => { $('photo').hidden = false; $('photo-loading').hidden = true; };
+  $('photo').onerror = () => { $('photo-loading').textContent = '这张照片暂时无法显示。请检查来源目录或磁盘连接后重试。'; };
+  $('photo').src = `${service}${original ? 'view-original' : 'preview'}/${item.id}`;
+}
+
 function showPhoto(index) {
   if (!state.items.length) return;
   state.selected = Math.max(0, Math.min(index, state.items.length - 1));
@@ -556,15 +577,10 @@ function showPhoto(index) {
   const labels = {exif: '拍摄时间', filename: '文件名日期', folder: '相册目录日期', mtime: '文件修改时间'};
   const date = item.date_precision === 'day' ? item.photo_date : item.timeline_at?.replace('T', ' ');
   const dimensions = item.width && item.height ? item.width + ' × ' + item.height : '尺寸待确认';
-  $('photo-detail').textContent = `${item.source_name} · ${item.folder || '根目录'} · ${(item.size / 1024 / 1024).toFixed(1)} MB · ${labels[item.date_source]} ${date} · ${dimensions}`;
-  $('original').href = `${service}original/${item.id}`;
-  $('photo-loading').textContent = '正在读取照片…';
-  $('photo-loading').hidden = false;
-  $('photo').hidden = true;
-  $('photo').onload = () => { $('photo').hidden = false; $('photo-loading').hidden = true; };
-  $('photo').onerror = () => { $('photo-loading').textContent = '这张照片暂时无法预览。请检查来源目录或磁盘连接后重试。'; };
+  $('photo-detail').textContent = `${item.source_name} · ${item.folder || '根目录'} · ${(item.size / 1024 / 1024).toFixed(1)} MB · ${labels[item.date_source]} ${date} · ${dimensions}${item.original_id ? ' · 编辑版' : item.has_aae ? ' · 有编辑记录，尚无编辑图片' : ''}`;
+  $('download-original').href = `${service}original/${item.id}?download=1`;
   $('photo').alt = item.name;
-  $('photo').src = `${service}preview/${item.id}`;
+  setPhotoView(false);
   $('photo-position').textContent = `${state.offset + state.selected + 1} / ${state.total.toLocaleString()}`;
   $('photo-prev').disabled = state.selected === 0 && state.offset === 0;
   $('photo-next').disabled = state.selected === state.items.length - 1 && state.next === null;
@@ -704,13 +720,14 @@ $('shortcuts').onclick = () => $('shortcuts-dialog').showModal();
 $('close-shortcuts').onclick = () => $('shortcuts-dialog').close();
 window.matchMedia('(max-width:720px)').addEventListener('change', syncSidebar);
 document.querySelector('main').addEventListener('click', (event) => { if (!event.target.closest('#menu')) { document.body.classList.remove('menu-open'); syncSidebar(); } });
-$('refresh').onclick = () => refreshStatus(true);
+$('refresh').onclick = async () => { await albumEditor?.context(state.albumRoute, location.hash === '#settings', true); refreshStatus(true); };
 $('sort').onchange = () => { state.sort = $('sort').value; state.offset = 0; refreshPhotos(); };
 let debounce;
 $('search').oninput = () => { clearTimeout(debounce); debounce = setTimeout(() => { state.query = $('search').value.trim(); state.offset = 0; refreshPhotos(); }, 300); };
 $('previous').onclick = () => { state.offset = Math.max(0, state.offset - 60); refreshPhotos(); window.scrollTo({top: 0}); };
 $('next').onclick = () => { if (state.next !== null) { state.offset = state.next; refreshPhotos(); window.scrollTo({top: 0}); } };
 for (const id of ['grid','album-grid','album-direct-grid']) $(id).addEventListener('keydown', gridKeyboard);
+$('original').onclick = () => setPhotoView(!state.originalView);
 $('close').onclick = () => $('viewer').close();
 $('viewer').addEventListener('close', () => {
   favoriteControl?.close();
@@ -726,7 +743,10 @@ function editableTarget(target) { return target?.isContentEditable || ['INPUT','
 document.addEventListener('keydown', event => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || editableTarget(event.target)) return;
   if ($('viewer').open) {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); stepPhoto(event.key === 'ArrowLeft' ? -1 : 1); }
+    if (state.originalView && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) {
+      event.preventDefault();
+      $('photo-container').scrollBy({left:({ArrowLeft:-120,ArrowRight:120}[event.key] || 0),top:({ArrowUp:-120,ArrowDown:120}[event.key] || 0)});
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); stepPhoto(event.key === 'ArrowLeft' ? -1 : 1); }
     if (event.key.toLowerCase() === 'f' && !event.repeat) { event.preventDefault(); favoriteControl.toggle(); }
     return;
   }
@@ -736,7 +756,7 @@ document.addEventListener('keydown', event => {
   else if (event.key === '?') { event.preventDefault(); $('shortcuts-dialog').showModal(); }
 });
 let touchStart;
-$('photo-container').addEventListener('touchstart', event => { const point = event.touches[0]; touchStart = event.touches.length === 1 ? {x:point.clientX,y:point.clientY,time:Date.now()} : null; }, {passive:true});
+$('photo-container').addEventListener('touchstart', event => { const point = event.touches[0]; touchStart = !state.originalView && event.touches.length === 1 ? {x:point.clientX,y:point.clientY,time:Date.now()} : null; }, {passive:true});
 $('photo-container').addEventListener('touchcancel', () => { touchStart = null; }, {passive:true});
 $('photo-container').addEventListener('touchend', event => {
   if (touchStart && event.changedTouches.length === 1 && !event.touches.length) {
@@ -785,6 +805,16 @@ function applyFavorite(result) {
 }
 favoriteControl = new LuzFavorites({api,button:$('favorite-photo'),message:$('favorite-message'),onChange:applyFavorite,
   onError(error) { if (error.login) { const link = element('a','登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target='_top'; $('favorite-message').append(link); } }
+});
+albumEditor = new LuzAlbumEditor({api, onHeading: updateHeading,
+  onSaved(scope, result) {
+    if (state.albumRoute?.source === scope.source && state.albumRoute.path === scope.path) {
+      albumEditor.context(state.albumRoute, location.hash === '#settings', true);
+      if (!state.albumRoute.photos) albumBrowser.reload();
+    }
+    refreshStatus();
+  },
+  onError(error, node) { if (error.login) { const link = element('a', '登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target = '_top'; node.append(link); } }
 });
 renderPage();
 refreshStatus(true);

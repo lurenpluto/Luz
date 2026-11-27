@@ -85,7 +85,7 @@ class AlbumTests(unittest.TestCase):
     def test_authentication_is_required_for_all_photo_routes(self):
         ident = self.library.photos("", "", 0, "name")["items"][0]["id"]
         for token in ("", "invalid", "other", "restricted"):
-            for route in ("api/photos", "api/albums", "api/status", "thumb/" + ident, "preview/" + ident, "original/" + ident):
+            for route in ("api/photos", "api/albums", "api/status", "thumb/" + ident, "preview/" + ident, "original/" + ident, "view-original/" + ident, "original/" + ident + "?download=1"):
                 self.assertEqual(self.request(route, token)[0], 401, (token, route))
         self.assertEqual(self.request("api/photos")[0], 200)
         self.assertEqual(self.request("api/photos", "", extra={"Cookie": "buckyos_session_token=owner"})[0], 200)
@@ -124,6 +124,18 @@ class AlbumTests(unittest.TestCase):
             self.assertEqual(self.request("original/" + ident, method=method)[0], 405)
         after = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in self.root.rglob("*") if p.is_file()}
         self.assertEqual(self.before, after)
+
+    def test_original_display_and_explicit_download_are_separate(self):
+        item = self.library.photos("", "", 0, "name")["items"][0]
+        ident = item['id']
+        status, headers, body = self.request('view-original/' + ident)
+        self.assertEqual(status, 200); self.assertEqual(headers['Content-Disposition'], 'inline')
+        self.assertEqual(headers['Content-Type'], 'image/jpeg'); self.assertTrue(body.startswith(b'\xff\xd8'))
+        status, headers, body = self.request('original/' + ident + '?download=1')
+        self.assertEqual(status, 200); self.assertTrue(headers['Content-Disposition'].startswith("attachment; filename*=UTF-8''"))
+        self.assertEqual(body, self.library.photo(ident)[1].read_bytes())
+        status, headers, body = self.request('original/' + ident + '?download=1', extra={'Range':'bytes=0-1'})
+        self.assertEqual((status, body),(206,b'BM')); self.assertIn('attachment',headers['Content-Disposition'])
 
     def test_paths_and_cache_are_separate(self):
         for path in ("../secret.jpg", "C:/secret.jpg", "旅行/../../secret.jpg", "旅行\\secret.jpg"):

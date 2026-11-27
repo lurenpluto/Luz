@@ -99,6 +99,8 @@ class LuzAlbums {
       (parent.kind === 'year' ? '年份合集' : '相册合集') + ' · 共 ' + parent.photo_count.toLocaleString() + ' 张照片' :
       result.total.toLocaleString() + ' 个相册与合集 · ' + (this.route.mode === 'events' ? '按日期倒序，展开年份目录' : '保留年份目录，按日期倒序');
     if (result.partial) this.$('album-summary').textContent += ' · 后台仍在整理，内容会逐步补齐';
+    this.$('collection-description').textContent = parent?.description || '';
+    this.$('collection-warning').textContent = parent?.metadata_error || (parent?.cover_missing ? '指定封面暂不可用，当前使用自动封面。' : '');
     this.$('album-breadcrumb').replaceChildren();
     if (parent) {
       this.$('album-breadcrumb').append(this.button('相册', () => this.go({source: this.route.source, mode: this.route.mode})));
@@ -120,6 +122,8 @@ class LuzAlbums {
       if (item.kind !== 'album') cover.append(this.node('b', item.kind === 'year' ? item.year + ' · 年份合集' : '▱ 相册合集', 'album-badge'));
       card.append(cover, this.node('h2', item.name), this.node('p', item.photo_count.toLocaleString() + ' 张照片' + (item.kind !== 'album' ? ' · ' + item.child_count + ' 个子项' : '')),
         this.node('small', item.source_name + (item.source_state === 'offline' ? ' · 来源离线' : '') + (item.date ? ' · ' + item.date : '')));
+      if (item.description) card.append(this.node('p', item.description, 'album-card-description'));
+      if (item.metadata_error || item.cover_missing) card.append(this.node('small', item.metadata_error ? '相册元数据需要检查' : '指定封面暂不可用', 'album-card-warning'));
       this.$('album-grid').append(card);
     }
     this.$('album-message').hidden = result.items.length > 0 || (!!parent?.direct_count && !this.route.query);

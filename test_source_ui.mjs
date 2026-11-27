@@ -174,3 +174,18 @@ test('returning from settings retains photo filters and requests anchored refres
   assert.equal(run('state.sort'),'name');
   assert.deepEqual(calls,[true]);
 });
+
+test('original viewing remains inside the viewer and resets to fitted preview', () => {
+  const {get,run} = app();
+  run("state.items=[{id:'abc',name:'IMG_E9281.HEIC'}];state.selected=0;setPhotoView(true)");
+  assert.equal(get('photo').src,'/photo-album/view-original/abc');
+  assert.equal(get('original')['aria-pressed'],'true');
+  assert.equal(get('original').textContent,'适应窗口');
+  assert.match(get('original-message').textContent,/JPEG/);
+  get('photo').onload(); assert.equal(get('photo-loading').hidden,true);
+  run('setPhotoView(false)');
+  assert.equal(get('photo').src,'/photo-album/preview/abc');
+  assert.equal(get('original-message').hidden,true);
+  assert.equal(get('original')['aria-pressed'],'false');
+  get('photo').onerror(); assert.match(get('photo-loading').textContent,/暂时无法显示/);
+});

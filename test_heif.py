@@ -110,7 +110,7 @@ class RealHeifTests(unittest.TestCase):
             threading.Thread(target=server.serve_forever,daemon=True).start()
             try:
                 ident=seed(library,path)
-                for route,size in [('thumb',480),('preview',1920)]:
+                for route,size in [('thumb',480),('preview',1920),('view-original',max(dimensions['width'],dimensions['height']))]:
                     for token in ['', 'other', 'owner']:
                         connection=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=55)
                         connection.request('GET',f'/photo-album/{route}/{ident}',headers={'Authorization':'Bearer '+token})
@@ -124,7 +124,7 @@ class RealHeifTests(unittest.TestCase):
                             self.assertEqual((actual['width'],actual['height']),
                                 (round(dimensions['width']*ratio),round(dimensions['height']*ratio)))
                 self.assertEqual(before,(hashlib.sha256(path.read_bytes()).hexdigest(),path.stat().st_mtime_ns))
-                self.assertEqual(len(list(library.cache.rglob('*.jpg'))),2)
+                self.assertEqual(len(list(library.cache.rglob('*.jpg'))),3)
             finally:
                 server.shutdown();server.server_close();identity.shutdown();identity.server_close();library.close()
 

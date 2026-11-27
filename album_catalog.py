@@ -1,4 +1,7 @@
 import re
+import json
+
+from album_store import resolve_cover
 
 from metadata import named_date
 
@@ -23,14 +26,14 @@ class AlbumCatalog:
             self.ensure(row['source_id'], row['path'])
         groups = db.execute('''SELECT source_id,folder,count(*) AS count,min(photo_date) AS first_date,
             max(photo_date) AS last_date,sum(metadata_state='pending') AS pending
-            FROM photos GROUP BY source_id,folder''').fetchall()
+            FROM visible_photos GROUP BY source_id,folder''').fetchall()
         for row in groups:
             node = self.ensure(row['source_id'], row['folder'])
             node['direct_count'] = node['photo_count'] = row['count']
             node['first_date'] = node['direct_first_date'] = row['first_date']
             node['last_date'] = node['direct_last_date'] = row['last_date']
             self.partial = self.partial or bool(row['pending'])
-            node['direct_covers'] = [dict(cover) for cover in db.execute('''SELECT id,timeline_at FROM photos
+            node['direct_covers'] = [dict(cover) for cover in db.execute('''SELECT id,timeline_at FROM visible_photos
                 WHERE source_id=? AND folder=? ORDER BY timeline_at DESC,id DESC LIMIT 3''', (row['source_id'], row['folder']))]
             node['covers'] = list(node['direct_covers'])
         for key in sorted(self.nodes, key=lambda key: (key[1].count('/') + bool(key[1]), key), reverse=True):
@@ -48,6 +51,21 @@ class AlbumCatalog:
             node['date_source'] = 'folder' if date else 'photos'
             node['kind'] = 'year' if node['year'] else 'collection' if node['children'] else 'album'
 
+        assets = {}
+        for row in db.execute('SELECT * FROM album_assets'):
+            assets.setdefault((row['source_id'], row['asset_id']), []).append((row['folder'], json.loads(row['payload'])))
+        for row in db.execute('SELECT * FROM album_manifests'):
+            node = self.nodes.get((row['source_id'], row['folder']))
+            if node is None:
+                continue
+            data = json.loads(row['payload']) if row['payload'] else {}
+            node['name'] = data.get('title') or node['name']
+            node['description'] = data.get('description', '')
+            node['album_id'] = data.get('album_id')
+            node['metadata_error'] = row['error']
+            node['custom_cover'] = resolve_cover(db, row['source_id'], row['folder'], data.get('cover'), assets)
+            node['cover_missing'] = bool(data.get('cover') and not node['custom_cover'])
+
     def ensure(self, source_id, path):
         key = (source_id, path)
         if key not in self.nodes:
@@ -56,7 +74,7 @@ class AlbumCatalog:
             root_name = source['root'].replace('\\', '/').rstrip('/').rsplit('/', 1)[-1]
             self.nodes[key] = {'source_id': source_id, 'source_name': source['name'], 'source_state': source['state'],
                 'path': path, 'name': name, 'folder_name': name if path else root_name, 'direct_first_date': '', 'direct_last_date': '', 'year': folder_year(name if path else root_name),
-                'children': [], 'photo_count': 0, 'direct_count': 0, 'first_date': '', 'last_date': '', 'covers': [], 'direct_covers': []}
+                'description': '', 'album_id': None, 'custom_cover': None, 'cover_missing': False, 'metadata_error': '', 'children': [], 'photo_count': 0, 'direct_count': 0, 'first_date': '', 'last_date': '', 'covers': [], 'direct_covers': []}
             current = path
             while current:
                 current = current.rpartition('/')[0]
@@ -66,7 +84,7 @@ class AlbumCatalog:
 
     def card(self, key, direct=False):
         node = self.nodes[key]
-        fields = ('source_id', 'source_name', 'source_state', 'path', 'name', 'year', 'kind', 'date', 'date_source', 'first_date', 'last_date', 'photo_count', 'direct_count')
+        fields = ('source_id', 'source_name', 'source_state', 'path', 'name', 'year', 'kind', 'date', 'date_source', 'first_date', 'last_date', 'photo_count', 'direct_count', 'description', 'album_id', 'cover_missing', 'metadata_error')
         result = {field: node[field] for field in fields}
         result['direct'] = direct
         result['covers'] = [cover['id'] for cover in node['direct_covers']] if direct else [cover['id'] for cover in node['covers']]
@@ -78,6 +96,10 @@ class AlbumCatalog:
             result['date_source'] = 'photos'
             if not node['children'] and not node['year']:
                 result['date'], result['date_source'] = node['date'], node['date_source']
+        custom = node['custom_cover']
+        result['custom_cover'] = bool(custom and (not direct or custom['folder'] == node['path']))
+        if result['custom_cover']:
+            result['covers'] = [custom['id']]
         return result
 
     def expand(self, keys):

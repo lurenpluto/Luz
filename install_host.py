@@ -30,10 +30,10 @@ def main():
     target.mkdir(parents=True, exist_ok=True)
     data = target / "data"
     data.mkdir(exist_ok=True)
-    for name in ("server.py", "library.py", "metadata.py", "album_catalog.py", "run_service.py"):
+    for name in ("server.py", "library.py", "metadata.py", "album_catalog.py", "album_store.py", "run_service.py"):
         shutil.copy2(source / name, target / name)
     (target / "web").mkdir(exist_ok=True)
-    for name in ("index.html", "app.js", "timeline.js", "albums.js", "favorites.js", "style.css", "icon.svg"):
+    for name in ("index.html", "app.js", "timeline.js", "albums.js", "album-editor.js", "favorites.js", "style.css", "icon.svg"):
         shutil.copy2(source / "web" / name, target / "web" / name)
     source_db = source / ".local" / "library.sqlite"
     if source_db.exists() and not (data / "library.sqlite").exists():

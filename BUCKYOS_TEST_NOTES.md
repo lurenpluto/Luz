@@ -153,3 +153,38 @@ warning: failed to release PIKG staging lease: RPC call error: Failed due to rea
 参考：[FFmpeg 输出选项](https://ffmpeg.org/ffmpeg.html#Video-Options)、[FFmpeg 的 HEIF Tile Grid 支持](https://ffmpeg.org/pipermail/ffmpeg-cvslog/2024-February/141015.html)。实际修复依据为本机解码器输出和真实样本回归，不依赖仅凭扩展名推断能力。
 
 用户已在实际浏览器回测确认：HEIC 缩略图与大图均正常。
+
+
+## 2026-11-27 · 0.3.2 原尺寸查看与编辑版识别
+
+- 已提交上一批 HEIC 修复：`50c7c2c`。本批原尺寸查看、编辑版识别另行保留为未提交改动。
+- 使用 schema 5 的编辑关联与可见照片视图；原文件 ID 和路径保留，AAE 只记录存在。只合并同来源同目录内唯一的 IMG_#### / IMG_E####，歧义组保留。
+- 原图查看留在大图窗口，HEIC 原尺寸 JPEG 转换；显式下载才返回 attachment。收藏同步到原版/编辑版，列表只计一张。
+- 完整后端回归：`python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums test_favorites test_heif test_edits`，FFmpeg/gateway/真实只读 HEIC 均显式配置，87项通过、无跳过。
+- 前端 52 项 Node 测试通过，`node --check web/app.js` 通过。IAB 桌面验证原尺寸加载、无跳页、方向键平移；390×844 响应式验证无横向溢出、按钮44px、下一张重置、关闭后恢复图库。合成十万图库此场景只保留60张卡片和60张缓存数据。触摸滑动未在实体手机实测。
+- 149,772条真实索引副本迁移：所有原 ID、收藏保留，quick_check / foreign_key_check 通过；2,616个编辑配对，可见147,156张；迁移及校验约8秒。查询三次中位数：首屏118ms、末页703ms、年月385ms、状态314ms、相册热查询11ms；相册冷查询741ms。测试同时运行后台回归，时间仅作本机观察。
+- 依赖、BuckyOS协议/CLI和内置skills没有修改；只改Luz自身HTTP与索引，README、开发约定与专属功能文档同步。
+
+- 0.3.2 native 后台与 PIKG 均已升级；PIKG verification 12/12，安装结果 Succeeded。升级前备份代码/配置/SQLite，v4迁移另有自动备份。安装器仍报 staging lease expired 清理警告，回读版本和已发布资源正常；未改BuckyOS源码。
+- 部署回读：schema 5、149,772个文件ID全部保留、2,616组配对、147,156张可见照片，quick_check/foreign_key_check通过。用户给出的 IMG_9281 / IMG_E9281 在原目录中只返回编辑版，其他目录的同名图片不受影响。AAE 随后台重扫继续补齐。
+- native及公网新查看/下载/列表接口对未登录请求均返回401，发布的app.js与源码逐字节一致。针对用户给出的IMG_E9281.HEIC另跑真实HTTP缩略图/大图/原尺寸回归，原始哈希和修改时间未变。
+- 用户已确认原尺寸查看与编辑版去重两项正常；实体手机触控仍未实测，IAB响应式检查已通过。移动端原尺寸截图位于此次会话的visualizations目录，内容为合成图库演示素材。
+
+
+## 2026-11-27：0.4.0 可携带相册信息第一阶段
+
+设计归档于 `docs/portable-album-data.md`。实现标准相册与合集的名称、说明、自定义封面及恢复自动封面，正式数据位于相册 `.album/album.json`；封面照片身份在其所在目录 `.album/items/<UUID>.json` 按需创建。原图字节与真实目录名不变。保存保留未知字段，核对 revision，使用协调锁和原子替换；错误版本、坏文件、路径/链接边界和冲突明确拒绝。SQLite schema 6 只缓存这部分用户数据，现有收藏仍在数据库，XMP 与收藏迁移尚未交付。
+
+Python 完整回归跑了101项：100通过，1项因测试夹具未复制新模块而报错；修正夹具并补充外部 `cover: null` 用例后，`python -m unittest -v test_metadata.PayloadTests test_album_metadata` 的16项全部通过。没有跳过；真实 FFmpeg、gateway 和只读 HEIC 样本均已配置。Node完整60项通过，包括十万照片布局、保存失败/冲突、重复提交、过期读取和封面分页；脚本语法检查通过。未把修复前整套执行描述为全绿。
+
+可迁移性用临时目录验证：复制原图与旁车到新根目录，空SQLite重新导入，名称、说明、相册UUID和封面恢复，运行时来源/照片ID可不同；合集子目录改名后按持久身份定位，指定图片消失时保留引用并回退自动封面。覆盖未知字段保留、只读保存失败、损坏JSON/未知版本/重复键/非法数值、移除来源不删除旁车、v5迁移备份及原图哈希/mtime不变。显示时不重新哈希全库；外部单文件改名或同路径同大小替换的自动身份重关联尚未实现。
+
+IAB用 `.local/album-metadata-demo` 示例目录验证合集和标准相册编辑、封面跨页/搜索、刷新持久化与恢复自动。桌面、390×844和320×740无横向溢出，手机保存按钮44px；没有写入真实照片目录做测试，示例服务已停止。实体手机触摸与真实账号下的元数据保存仍需用户实际使用确认。
+
+真实149,772条索引副本迁移与校验约3.65秒，所有文件ID、2,616组原版/编辑版关联、收藏保留，可见147,156张；quick_check及foreign_key_check通过。三次查询中位数：首屏88ms、末页632ms、年月403ms、状态340ms、相册14ms；相册冷查询594ms。测量为本机运行中观察值，非冷预览吞吐或全库旁车压力承诺；当时仍有125,238张待补元数据。
+
+升级前备份当前代码、配置及SQLite到忽略的 `.local/runtime-backups/20261127-195142`，首次启动另有 `library-v5-backup.sqlite`。native后台与PIKG同步更新至0.4.0；构建/打包通过，安装任务Succeeded、包校验12/12、回读READY。安装仍出现既有staging lease expired清理警告，已另行核对实际部署成功。
+
+部署回读14个运行文件与源码相同，schema6，149,772个ID及2,616组关联完整，收藏数量保持0；数据库完整性检查通过。当时manifest缓存为0，部署未自动给真实目录创建旁车。native入口、HTTPS native路径和应用根入口的HTML/app.js/album-editor.js与源码逐字节一致；两条后端入口匿名相册元数据读写、status和原尺寸查看共8次均返回401。审计保存在忽略的 `.local/album-deployment-audit.json`，性能在 `.local/album-query-benchmark.json`。
+
+主要入口：`album_store.py`、`library.py`、`album_catalog.py`、`server.py`、`web/album-editor.js`；README、AGENTS、相册文档、JSON Schema、native和试验包清单同步更新。没有新增第三方依赖，没有修改BuckyOS源码、CLI、共享类型或分发skills；系统手册无对应实现变化，无需修改。未提交本批改动。

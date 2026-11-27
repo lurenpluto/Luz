@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Portable album manifest v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "album_id"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "album_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f-]{36}$"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "cover": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "asset_id",
+        "path_hint",
+        "variant"
+      ],
+      "properties": {
+        "asset_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "path_hint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative POSIX photo path inside the album subtree; no absolute paths, backslashes, colons, empty/dot/dot-dot/.album segments."
+        },
+        "variant": {
+          "const": "preferred"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

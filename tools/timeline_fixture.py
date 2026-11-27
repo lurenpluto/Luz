@@ -58,12 +58,12 @@ class FixtureLibrary(Library):
     def request_scan(self, ident):
         raise SourceError('性能演示不扫描真实目录。')
 
-    def preview(self, ident, full=False):
+    def preview(self, ident, full=False, original=False):
         assets = sorted((REPO / 'docs/design/assets').glob('*.jpg'))
         return assets[int(ident, 16) % len(assets)]
 
     def photo(self, ident):
-        raise SourceError('性能演示不提供原图。')
+        return self.photo_row(ident), self.preview(ident)
 
 
 class FixtureAuth:
