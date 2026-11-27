@@ -4,12 +4,12 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#20343b"><meta name="description" content="Luz · 记忆拾光，把光装进相框，珍藏自己的照片与回忆。">
 <title>Luz · 记忆拾光</title>
-<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.2.0-ux1">
+<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.2.0-timeline1">
 </head>
 <body>
 <aside id="sidebar">
   <a id="brand" class="brand" href="./" aria-label="Luz · 记忆拾光，返回全部照片"><img src="icon.svg?v=0.1.4" alt="" width="44" height="44"><span>Luz<small>记忆拾光</small></span></a>
-  <button id="all" class="nav-all selected"><span>▦</span> 全部照片 <span id="sidebar-count" class="count">—</span></button>
+  <button id="all" class="nav-all selected"><span>▦</span> 照片 <span id="sidebar-count" class="count">—</span></button>
   <div class="sidebar-label">按文件夹浏览</div>
   <nav id="albums" aria-label="相册文件夹"></nav>
   <div class="sidebar-footer"><span class="read-only">只读相册</span><p>照片留在原来的位置<br>浏览不会修改原文件</p></div>
@@ -23,9 +23,12 @@
   <div id="gallery-page">
     <section class="intro"><div><div id="breadcrumb" class="breadcrumb"></div><h1 id="heading">那些值得留住的时光</h1><p id="summary">正在连接你的照片库…</p></div><div class="library-total"><strong id="total">—</strong><span>张照片</span></div></section>
     <section id="source-notice" class="source-notice" aria-label="照片来源状态" hidden></section>
-    <section id="gallery-toolbar" class="toolbar" aria-label="浏览选项" hidden><label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索照片名或文件夹" aria-label="搜索照片名或文件夹" maxlength="200"></label><label class="sort">排序<select id="sort" aria-label="照片排序"><option value="name">按名称</option><option value="timeline">照片时间：新到旧</option><option value="timeline_oldest">照片时间：旧到新</option><option value="newest">修改时间：新到旧</option><option value="oldest">修改时间：旧到新</option></select></label></section>
+    <section id="gallery-toolbar" class="toolbar" aria-label="浏览选项" hidden><label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索照片名或文件夹" aria-label="搜索照片名或文件夹" maxlength="200"></label><label class="sort">排序<select id="sort" aria-label="照片排序"><option value="timeline">时间轴：新到旧</option><option value="name">按名称</option><option value="timeline_oldest">照片时间：旧到新</option><option value="newest">修改时间：新到旧</option><option value="oldest">修改时间：旧到新</option></select></label></section>
     <section id="subalbums" class="subalbums" aria-label="子文件夹"></section>
     <section id="message" role="status" hidden></section>
+    <div id="timeline-update" class="timeline-update" role="status" hidden><span>照片日期或内容已更新</span><button id="apply-timeline-update">更新并保留位置</button></div>
+    <nav id="timeline-rail" aria-label="按年月跳转" hidden></nav>
+    <button id="month-jump" class="month-jump" hidden>选择年月</button>
     <section id="grid" class="grid" aria-label="照片"></section>
     <footer id="pagination" class="pagination" hidden><span id="page-info"></span><div><button id="previous" disabled>上一页</button><button id="next" disabled>下一页</button></div></footer>
     <div id="source" class="source"></div>
@@ -66,7 +69,9 @@
   <p id="remove-error" class="notice error" role="alert" hidden></p>
   <div class="dialog-actions"><button id="cancel-remove" type="button">取消</button><button id="confirm-remove" type="button" class="danger">移除来源</button></div>
 </dialog>
+<dialog id="month-dialog" class="form-dialog month-dialog" aria-labelledby="month-title"><div class="month-dialog-heading"><h2 id="month-title">跳转到一段时光</h2><button id="close-month" class="icon-button" aria-label="关闭年月选择">✕</button></div><p class="muted">只显示当前来源与搜索范围内的月份</p><div id="month-options"></div></dialog>
 <dialog id="viewer" aria-label="查看照片"><div class="viewer-header"><div><strong id="photo-name"></strong><span id="photo-detail"></span></div><div class="viewer-actions"><a id="original" target="_blank" rel="noopener">打开原图</a><button id="close" class="icon-button" aria-label="关闭照片">✕</button></div></div><div class="viewer-stage"><button id="photo-prev" class="viewer-nav" aria-label="上一张照片">‹</button><div id="photo-container"><p id="photo-loading">正在读取照片…</p><img id="photo" alt=""></div><button id="photo-next" class="viewer-nav" aria-label="下一张照片">›</button></div><div id="photo-position" class="viewer-position"></div></dialog>
-<script src="app.js?v=0.2.0-index1"></script>
+<script src="timeline.js?v=0.2.0-timeline1"></script>
+<script src="app.js?v=0.2.0-timeline1"></script>
 </body>
 </html>

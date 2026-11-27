@@ -171,3 +171,39 @@ main{max-width:1800px}
   .source-metrics .source-scope{margin-left:0}
 }
 @media(prefers-reduced-motion:reduce){.scan-progress span,.loading-orbit{animation:none}.scan-progress span{width:100%;background:#b9cbcd}}
+
+html{scrollbar-gutter:stable}
+body.viewer-open{overflow:hidden}
+body.has-timeline{background:#fff}
+body.has-timeline main{padding-right:130px}
+.has-timeline .intro{padding-top:30px;padding-bottom:23px}
+.has-timeline h1{font-size:1.8rem}
+.has-timeline .toolbar{margin-bottom:10px}
+.timeline-grid{display:block;position:relative;overflow-anchor:none;min-height:1px}
+.timeline-page{position:absolute;left:0;right:0;contain:layout style}
+.timeline-day{position:absolute;left:0;right:0;font-size:.9rem;line-height:48px;font-weight:550;margin:0;color:#31463f;white-space:nowrap}
+.timeline-photo{position:absolute;padding:0;border:0;border-radius:4px;background:#edf0eb;overflow:hidden;color:#7b897b;text-align:center}
+.timeline-photo>img{width:100%;height:100%;display:block;object-fit:contain;opacity:0;transition:opacity .16s}
+.timeline-photo.loaded>img{opacity:1}
+.timeline-photo>span{position:absolute;inset:0;display:grid;place-items:center;padding:9px;font-size:.7rem}
+.timeline-photo.loaded>span{display:none}
+.timeline-photo:hover{filter:brightness(.95)}
+.timeline-photo:focus-visible{outline:3px solid #b28c52;outline-offset:2px;z-index:1}
+.timeline-placeholder{position:sticky;top:80px;margin:30px 0;width:100%;padding:25px;border:1px dashed #d6dfd4;border-radius:9px;background:#f5f7f2;font-size:.85rem;color:#627962}
+#timeline-rail{position:fixed;right:21px;top:175px;bottom:35px;width:75px;overflow:auto;scrollbar-width:thin;scrollbar-color:#dbe4d5 transparent;z-index:2;padding:0 4px}
+#timeline-rail button{display:block;width:100%;border:0;background:transparent;padding:7px 3px;font-size:.75rem;min-height:30px;color:#93a28a}
+#timeline-rail .timeline-year{font-weight:650;margin-top:12px;color:#52694d}
+#timeline-rail button:hover,#timeline-rail .current{color:#294d37;background:#edf3e9;border-radius:6px}
+.month-jump{position:fixed;right:20px;top:125px;border-radius:20px;background:#f2f5ed;border-color:#dfe6d6;color:#536b4b;font-size:.75rem;padding:8px 12px;z-index:3}
+.timeline-update{position:sticky;top:8px;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 15px;margin-bottom:12px;border:1px solid #e5d8b6;border-radius:9px;background:#fffbef;box-shadow:0 2px 12px #493a1110;font-size:.8rem;color:#7b6741}
+.timeline-update button{font-size:.8rem;border-color:#e5d8b6;background:#fffdf6;min-height:40px}
+.month-dialog{max-width:470px}
+.month-dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:15px}
+.month-dialog-heading h2{margin:0}
+#month-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#month-options .timeline-year{grid-column:1/-1;text-align:left;border:0;background:transparent;margin-top:10px;font-weight:650}
+#month-options .timeline-month{padding:12px 5px;min-height:59px;background:#f3f6ef;border-color:#e5ebdd;font-size:.875rem}
+#month-options small{display:block;margin-top:5px;font-size:.65rem;color:#8a9c80}
+#month-options .current{border-color:#849e73;background:#e8f0e1}
+@media(max-width:1100px){body.has-timeline main{padding-right:108px}#timeline-rail{right:10px}.month-jump{right:10px}}
+@media(max-width:720px){body.has-timeline main{padding:0 12px 80px}.has-timeline header{margin:0 4px}.has-timeline .intro{padding:23px 4px 19px}.has-timeline h1{font-size:1.4rem}.has-timeline .toolbar{margin-bottom:10px}.has-timeline .sort select{max-width:125px}.has-timeline .search{min-width:0}.timeline-day{font-size:.8125rem}#timeline-rail{display:none}.month-jump{top:auto;bottom:22px;right:16px;background:#fffef7ed;backdrop-filter:blur(12px);box-shadow:0 3px 15px #314f3020;min-height:44px;padding:0 16px}.timeline-update{font-size:.75rem;gap:8px;padding:9px;top:5px}.timeline-update button{font-size:.75rem;padding:8px;flex-shrink:0}.month-dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:82dvh;padding:23px 20px max(26px,env(safe-area-inset-bottom))}}

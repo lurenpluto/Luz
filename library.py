@@ -507,7 +507,7 @@ class Library:
         rows = db.execute("SELECT id,revision FROM sources WHERE (?='' OR id=?) ORDER BY rowid", (source_id, source_id))
         return ":".join(f"{row['id']}:{row['revision']}" for row in rows)
 
-    def photos(self, album, query, offset, order, source_id="", year="", month="", revision=""):
+    def photos(self, album, query, offset, order, source_id="", year="", month="", revision="", anchor=""):
         clause, args = self._photo_filter(album, query, source_id, year, month)
         sorting = {"name": "p.path COLLATE NOCASE,p.id", "newest": "p.mtime DESC,p.path,p.id",
                    "oldest": "p.mtime,p.path,p.id", "timeline": "p.timeline_at DESC,p.id DESC",
@@ -517,7 +517,22 @@ class Library:
             current_revision = self._revision(db, source_id)
             if revision and revision != current_revision:
                 raise SourceError("照片索引已更新，请重新加载当前月份。", 409)
+            anchor_offset = None
+            if anchor:
+                if order != "timeline" or not re.fullmatch(r"[0-9a-f]{32}", anchor):
+                    raise SourceError("照片定位参数无效。")
+                conjunction = " AND " if clause else " WHERE "
+                target = db.execute("SELECT p.timeline_at,p.id FROM photos p" + clause + conjunction + "p.id=?", [*args, anchor]).fetchone()
+                if target:
+                    anchor_offset = db.execute("SELECT count(*) FROM photos p" + clause + conjunction +
+                        "(p.timeline_at,p.id)>(?,?)", [*args, target["timeline_at"], target["id"]]).fetchone()[0]
+                    offset = anchor_offset // 60 * 60
             total = db.execute("SELECT count(*) FROM photos p" + clause, args).fetchone()[0]
+            previous_date = None
+            if offset:
+                previous = db.execute("SELECT p.photo_date FROM photos p" + clause + " ORDER BY " + sorting +
+                    " LIMIT 1 OFFSET ?", [*args, offset - 1]).fetchone()
+                previous_date = previous[0] if previous else None
             rows = db.execute("""SELECT p.id,p.name,p.folder,p.size,p.mtime,p.source_id,s.name AS source_name,s.state AS source_state,
                 p.timeline_at,p.photo_date,p.date_source,p.date_precision,p.captured_at,p.width,p.height,p.rotation,
                 p.metadata_state,p.metadata_error
@@ -529,6 +544,7 @@ class Library:
             item["aspect_ratio"] = row["width"] / row["height"] if row["width"] and row["height"] else None
             items.append(item)
         return {"items": items, "total": total, "offset": offset, "revision": current_revision,
+                "previous_date": previous_date, "anchor_offset": anchor_offset,
                 "next": offset + len(rows) if offset + len(rows) < total else None}
 
     def timeline(self, album="", query="", source_id="", year=""):

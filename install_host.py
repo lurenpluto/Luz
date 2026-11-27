@@ -33,7 +33,7 @@ def main():
     for name in ("server.py", "library.py", "metadata.py", "run_service.py"):
         shutil.copy2(source / name, target / name)
     (target / "web").mkdir(exist_ok=True)
-    for name in ("index.html", "app.js", "style.css", "icon.svg"):
+    for name in ("index.html", "app.js", "timeline.js", "style.css", "icon.svg"):
         shutil.copy2(source / "web" / name, target / "web" / name)
     source_db = source / ".local" / "library.sqlite"
     if source_db.exists() and not (data / "library.sqlite").exists():

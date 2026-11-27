@@ -138,3 +138,16 @@ test('timeline paging restarts safely when background indexing changes its revis
   assert.equal(run("state.photoRevision"), 'new');
   assert.equal(run("state.photosError"), null);
 });
+
+test('a late paginated response cannot replace a newly opened timeline', async () => {
+  const {context, run, get} = app();
+  let finish;
+  context.api = () => new Promise(resolve => { finish = resolve; });
+  const legacy = run("state.ready=true; state.connected=true; state.sort='name'; refreshPhotos()");
+  get('grid').children = ['timeline-marker'];
+  await run("photoTimeline={active:true,start:async()=>{}}; state.sort='timeline'; refreshPhotos()");
+  finish({items: [], total: 999, next: null, revision: 'old'});
+  await legacy;
+  assert.equal(run('state.total'), 0);
+  assert.deepEqual(get('grid').children, ['timeline-marker']);
+});

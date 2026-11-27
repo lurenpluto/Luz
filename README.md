@@ -9,8 +9,9 @@
 - 在设置中添加、重命名、检查更新和移除照片来源，可浏览运行 Luz 的电脑上的目录。
 - 全部来源汇总浏览或切换单个来源，选择在当前浏览器中记忆；来源配置在设备之间共享。
 - 来源独立扫描，磁盘离线或部分目录不可读时保留未确认的索引和已有预览。
-- 按文件夹浏览，按照片名或文件夹搜索，按照片时间、名称或文件修改时间排序，分页加载。
+- 按文件夹浏览，按照片名或文件夹搜索，默认按日期从新到旧显示时间轴；名称和文件修改时间仍可分页排序。
 - 独立后台队列渐进补齐 EXIF 拍摄时间、日期来源、显示尺寸与横竖比例；已发现照片无需等待全库元数据完成即可浏览。
+- 日期分组、按比例混排、双向连续加载，PC 年月刻度与手机年月面板直接跳转；关闭大图恢复原位置。页面只保留附近的卡片，照片数据缓存最多 12 页。
 - 提供年月统计和按年/月分页查询；照片信息标明日期来源，设置页展示待处理与读取失败的数量。
 - 索引 JPEG、PNG、WebP、GIF、BMP、TIFF、HEIC/HEIF、AVIF；实际预览格式取决于 FFmpeg 解码能力。
 - 缩略图 480px、大图预览 1920px，最多两个并发转换任务，预览缓存上限约 2 GiB。
@@ -18,7 +19,7 @@
 - 原图支持 Range/ETag；照片、目录和 API 要求相册 owner 的 BuckyOS 会话。
 - 手机或其他电脑通过同一 Zone 地址浏览，Windows 宿主机需保持开机、已登录且磁盘可用。
 
-应用没有上传、修改、移动或删除原图的接口。照片时间采用拍摄时间、文件名明确日期、最近目录明确日期、文件修改时间的优先级；文件修改时间仍可单独排序。详细字段、年月 API 和处理边界见 [时间与尺寸索引](docs/metadata-index.md)。
+应用没有上传、修改、移动或删除原图的接口。照片时间采用拍摄时间、文件名明确日期、最近目录明确日期、文件修改时间的优先级；文件修改时间仍可单独排序。详细字段、年月 API 和处理边界见 [时间与尺寸索引](docs/metadata-index.md)，虚拟时间轴与十万记录性能复现见 [照片时间轴](docs/photo-timeline.md)。
 
 ## 仓库结构
 
@@ -164,9 +165,10 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 ```powershell
 $env:PHOTO_TEST_FFMPEG = Join-Path $env:BUCKYOS_ROOT 'tools\store\ext-core\conda\Library\bin\ffmpeg.exe'
 $env:PHOTO_TEST_GATEWAY = Join-Path $env:BUCKYOS_ROOT 'bin\cyfs-gateway\cyfs_gateway.exe'
-python -m unittest -v test_server test_gateway test_sources test_container test_metadata
+python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline
 node --check web/app.js
-node --test test_session.mjs test_source_ui.mjs
+node --check web/timeline.js
+node --test test_session.mjs test_source_ui.mjs test_timeline.mjs
 ```
 
 未指定环境变量时，测试尝试从 PATH 查找 `ffmpeg` 和 `cyfs_gateway`。缺少工具会跳过相应用例；跳过不代表验证通过。测试临时 HTTP 服务需要本机 loopback 监听权限。

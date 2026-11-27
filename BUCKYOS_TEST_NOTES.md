@@ -103,3 +103,12 @@ warning: failed to release PIKG staging lease: RPC call error: Failed due to rea
 ## 历史浏览器内容差异
 
 品牌更新时曾出现内置验证浏览器显示旧内容，而本机网关和另一个 HTTPS 客户端返回新版内容的现象。没有足够证据归因于 BuckyOS、网关或浏览器，也不与已定位的图标地址解析问题混为一谈。
+
+
+## 2026-11-27：照片时间轴与十万索引验证
+
+提交第二步索引：`d4bd813`。第三步接入默认日期时间轴、按比例照片行、双向虚拟加载、PC/手机年月定位、大图返回与索引更新锚点。照片 API 新增 `previous_date`、`anchor` 和 `anchor_offset`；数据库保持 schema 3，安装器和试验包包含 `timeline.js`。
+
+50 项 Python、32 项 Node 测试通过，无跳过；包含真实 FFmpeg/FFprobe 和网关回归。浏览器用十万条合成 SQLite 记录及公开示例图验证桌面、390px 和 320px 布局、跨年定位、搜索、连续加载、返回和更新定位。数据缓存最多 720 条，测试中照片卡片峰值 120，单次绘制逻辑最高约 14 ms，未记录到超过 50 ms 的长任务。详细测量范围与复现命令见 `docs/photo-timeline.md`。
+
+未安装或重启真实 Luz/BuckyOS；未读取私人图库。实体手机、真实公网网络、冷预览批量生成及 HEIC/HEIF/AVIF 大图库吞吐尚未验证。本轮未修改 BuckyOS CLI/API、共享类型或系统分发 skill，系统手册无需更新；本仓库 README、AGENTS、接口文档和安装清单同步维护。

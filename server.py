@@ -129,7 +129,7 @@ class Handler(BaseHTTPRequestHandler):
             if not target.path.startswith(BASE):
                 return self.response(404, {"error": "Not found"})
             path = target.path[len(BASE):]
-            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "style.css": "style.css", "icon.svg": "icon.svg"}
+            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "timeline.js": "timeline.js", "style.css": "style.css", "icon.svg": "icon.svg"}
             if path in static:
                 file = WEB / static[path]
                 content_type = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}[file.suffix]
@@ -149,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.response(200, library.timeline(value("album")[:2048], value("q")[:200], value("source"), value("year")))
             if path == "api/photos":
                 offset = max(0, min(int(value("offset", "0")), 10_000_000))
-                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source"), value("year"), value("month"), value("revision")))
+                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source"), value("year"), value("month"), value("revision"), value("anchor")))
             match = re.fullmatch(r"(thumb|preview|original)/([0-9a-f]{32})", path)
             if match:
                 kind, ident = match.groups()

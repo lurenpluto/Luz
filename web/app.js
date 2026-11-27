@@ -1,7 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const service = '/photo-album/';
 function savedSource() { try { return localStorage.getItem('luz.source') || ''; } catch { return ''; } }
-const state = {source: savedSource(), sources: [], host: '', album: '', query: '', sort: 'name', offset: 0, next: null, total: 0, items: [], selected: 0, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
+const state = {source: savedSource(), sources: [], host: '', album: '', query: '', sort: 'timeline', offset: 0, next: null, total: 0, items: [], selected: 0, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
+let photoTimeline;
 let activeImages = 0;
 const imageQueue = [];
 const observer = new IntersectionObserver((entries) => {
@@ -32,8 +33,8 @@ function refreshSession() {
     .then((response) => response.ok).catch(() => false).finally(() => { sessionRefresh = undefined; });
   return sessionRefresh;
 }
-async function api(path, body) {
-  const options = {credentials: 'same-origin', cache: 'no-store'};
+async function api(path, body, signal) {
+  const options = {signal, credentials: 'same-origin', cache: 'no-store'};
   if (body !== undefined) { options.method = 'POST'; options.headers = {'Content-Type': 'application/json'}; options.body = JSON.stringify(body); }
   const request = () => fetch(service + 'api/' + path, options);
   let response = await request();
@@ -96,7 +97,7 @@ function clearSearch() {
 }
 function renderGalleryState() {
   $('gallery-toolbar').hidden = !state.ready || !state.sources.length;
-  $('pagination').hidden = !state.items.length;
+  $('pagination').hidden = photoTimeline?.active || !state.items.length;
   if (state.connectionError || state.photosError) {
     const error = state.connectionError || state.photosError;
     message(errorText(error), error.login);
@@ -246,7 +247,16 @@ async function refreshAlbums() {
     for (const item of children.items) $('subalbums').append(button('▱ ' + item.name, () => selectScope(item.source_id, item.path)));
   } catch (error) { message(error.message, error.login); }
 }
-async function refreshPhotos() {
+async function refreshPhotos(preserve = false) {
+  if (photoTimeline && state.sort === 'timeline') {
+    state.request++; observer.disconnect(); imageQueue.length = 0;
+    state.photosError = null;
+    state.loadingPhotos = true;
+    renderGalleryState();
+    await photoTimeline.start({source: state.source, album: state.album, q: state.query}, preserve);
+    return;
+  }
+  photoTimeline?.stop();
   const request = ++state.request;
   $('previous').disabled = $('next').disabled = true;
   $('grid').setAttribute('aria-busy', 'true');
@@ -383,6 +393,7 @@ function refreshStatus(force = false) {
       state.connected = true;
       state.connectionError = null;
       state.ready = true;
+      const removedSource = state.sources.some(source => !status.sources.some(current => current.id === source.id));
       state.sources = status.sources;
       state.host = status.host;
       if (state.source && !currentSource()) { state.source = ''; state.album = ''; state.offset = 0; rememberSource(); }
@@ -392,7 +403,10 @@ function refreshStatus(force = false) {
       $('settings-error').hidden = true;
       if (force || changed || first || state.galleryDirty) {
         if ($('viewer').open) state.galleryDirty = true;
-        else { state.galleryDirty = false; await Promise.all([refreshAlbums(), refreshPhotos()]); }
+        else if (photoTimeline?.active && !force && !first && !removedSource && state.total && (!state.source || currentSource())) {
+          state.galleryDirty = false;
+          photoTimeline.changed();
+        } else { state.galleryDirty = false; await Promise.all([refreshAlbums(), refreshPhotos(force)]); }
       }
       renderGalleryState();
       state.revision = status.revision;
@@ -431,6 +445,7 @@ function renderPage() {
   window.scrollTo({top: settings ? 0 : galleryScroll});
   updateHeading();
   renderGalleryState();
+  photoTimeline?.visibility(!settings);
 }
 function openSource(source) {
   if (!state.connected || state.sourceBusy) return;
@@ -526,6 +541,7 @@ function showPhoto(index) {
 }
 
 async function stepPhoto(direction) {
+  if (photoTimeline?.active) return photoTimeline.step(direction);
   const index = state.selected + direction;
   if (index >= 0 && index < state.items.length) return showPhoto(index);
   if (direction > 0 && state.next !== null) {
@@ -638,13 +654,29 @@ $('search').oninput = () => { clearTimeout(debounce); debounce = setTimeout(() =
 $('previous').onclick = () => { state.offset = Math.max(0, state.offset - 60); refreshPhotos(); window.scrollTo({top: 0}); };
 $('next').onclick = () => { if (state.next !== null) { state.offset = state.next; refreshPhotos(); window.scrollTo({top: 0}); } };
 $('close').onclick = () => $('viewer').close();
-$('viewer').addEventListener('close', () => { if (state.galleryDirty) refreshStatus(); });
+$('viewer').addEventListener('close', () => { photoTimeline?.closeViewer(); if (state.galleryDirty) refreshStatus(); });
 $('photo-prev').onclick = () => stepPhoto(-1);
 $('photo-next').onclick = () => stepPhoto(1);
 document.addEventListener('keydown', (event) => { if ($('viewer').open && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); stepPhoto(event.key === 'ArrowLeft' ? -1 : 1); } });
 let touchStart;
 $('photo-container').addEventListener('touchstart', (event) => { touchStart = event.touches.length === 1 ? event.touches[0].clientX : null; }, {passive: true});
 $('photo-container').addEventListener('touchend', (event) => { if (touchStart !== null && event.changedTouches.length === 1) { const delta = event.changedTouches[0].clientX - touchStart; if (Math.abs(delta) > 60) stepPhoto(delta > 0 ? -1 : 1); } touchStart = null; }, {passive: true});
+photoTimeline = new LuzTimeline({
+  grid: $('grid'), api,
+  onResult(result) {
+    state.items = result.items;
+    state.total = result.total;
+    state.loadingPhotos = false;
+    state.photosError = null;
+    $('summary').textContent = (state.query ? '找到 ' : '共 ') + result.total.toLocaleString() + ' 张照片 · 按日期从新到旧';
+    renderGalleryState();
+  },
+  onError(error) { state.loadingPhotos = false; state.photosError = error; renderGalleryState(); },
+  onOpen(item, position, total) {
+    state.items = [item]; state.offset = position; state.total = total; state.next = position + 1 < total ? position + 1 : null;
+    showPhoto(0);
+  },
+});
 renderPage();
 refreshStatus(true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });
