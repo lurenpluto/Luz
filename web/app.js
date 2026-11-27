@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const service = '/photo-album/';
 function savedSource() { try { return localStorage.getItem('luz.source') || ''; } catch { return ''; } }
 const state = {source: savedSource(), sources: [], host: '', album: '', direct: false, albumRoute: null, favorites: false, favoritesRevision: '', favoriteDirty: false, routeKey: null, query: '', sort: 'timeline', offset: 0, next: null, total: 0, items: [], selected: 0, originalView: false, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
-let photoTimeline, albumBrowser, favoriteControl, albumEditor, photoEditor;
+let photoTimeline, albumBrowser, favoriteControl, albumEditor, photoEditor, photoMaps;
 let activeImages = 0;
 const imageQueue = [];
 const observer = new IntersectionObserver((entries) => {
@@ -480,6 +480,7 @@ function renderPage() {
   $('gallery-page').hidden = !photos;
   $('album-page').hidden = settings || !route || !!route.photos;
   $('settings-page').hidden = !settings;
+  if (settings && changed) photoMaps?.loadSettings();
   $('back-gallery').textContent = returnFromSettings === '#favorites' ? '返回收藏' : returnFromSettings.startsWith('#albums') ? '返回相册' : '返回照片';
   const compact = !settings && !!route?.source && route.path !== null;
   document.body.classList.toggle('compact-album', compact);
@@ -840,7 +841,16 @@ function applyFavorite(result) {
     else { state.favoriteDirty = false; refreshPhotos(true); }
   }
 }
-photoEditor = new LuzPhotoEditor({api,onError:detailsLogin});
+for (const form of document.querySelectorAll('.details-form')) {
+  form.addEventListener('focusin', event => {
+    if (event.target.matches('textarea')) event.target.classList.add('is-editing');
+  });
+  form.addEventListener('focusout', event => {
+    if (!form.contains(event.relatedTarget)) for (const field of form.querySelectorAll('textarea.is-editing')) field.classList.remove('is-editing');
+  });
+}
+photoMaps = new LuzMaps({api,onError:detailsLogin});
+photoEditor = new LuzPhotoEditor({api,onError:detailsLogin,maps:photoMaps});
 favoriteControl = new LuzFavorites({api,button:$('favorite-photo'),message:$('favorite-message'),onChange:applyFavorite,
   onError(error) { if (error.login) { const link = element('a','登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target='_top'; $('favorite-message').append(link); } }
 });
@@ -871,6 +881,7 @@ albumEditor = new LuzAlbumEditor({api,onHeading:updateHeading,onError:detailsLog
     refreshStatus();
   }
 });
+$('place-settings').onclick = () => {$('viewer').close(); openSettings();};
 renderPage();
 refreshStatus(true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });

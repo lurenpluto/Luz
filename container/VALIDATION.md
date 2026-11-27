@@ -49,3 +49,8 @@ bash_envs 被保存在 ServiceSpecConfig，并随 app_instance_config 进入容�
 标准安装流程中的照片挂载、真实图库访问、已登录用户的公网 API/照片浏览、真实手机访问尚未通过。本次证明了“单包内容与容器托管”可行，以及“容器自身只读照片处理”可行；二者通过平台安装器连接的完整流程仍被挂载问题阻塞。
 
 不会将安装任务 Succeeded 或直接 WSLC 测试替代完整端到端验收。原型继续保持 native 运行。
+
+
+0.7.1 原照片GPS查询依赖ExifTool，当前试验镜像未携带该工具；在环境另行提供工具前不把位置读取视为已验收。Web PIKG不包含原生工具。
+
+0.8.0复制photo_maps.py与web/maps.js，Key由部署后的设置保存到data，不随试验包发行；真实容器地图API、网络和GPS链路未验收，native Google真实调用需用户配置自己的Key。

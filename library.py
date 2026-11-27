@@ -7,6 +7,7 @@ import os
 import platform
 import re
 import sqlite3
+import shutil
 import subprocess
 import threading
 import time
@@ -17,7 +18,7 @@ from xmp_store import XmpStore
 from album_catalog import AlbumCatalog
 from album_store import AlbumStore, AlbumDataError, resolve_cover
 from portable_favorites import PortableFavorites, initialize as initialize_favorites, migration_status, principal
-from metadata import HEIF_EXTENSIONS, MetadataCancelled, MetadataError, fallback_metadata, read_metadata
+from metadata import HEIF_EXTENSIONS, MetadataCancelled, MetadataError, fallback_metadata, read_metadata, read_location
 
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tiff", ".tif", ".heic", ".heif", ".avif"}
@@ -35,7 +36,7 @@ class SourceError(ValueError):
 
 
 class Library:
-    def __init__(self, root, data, ffmpeg, cache_bytes=2 * 1024**3, owner=None):
+    def __init__(self, root, data, ffmpeg, cache_bytes=2 * 1024**3, owner=None, exiftool=None):
         self.data = Path(data).resolve()
         if root:
             self._separate(Path(root).resolve())
@@ -45,6 +46,8 @@ class Library:
         self.ffmpeg = Path(ffmpeg).resolve(strict=True)
         probe = self.ffmpeg.with_name('ffprobe' + self.ffmpeg.suffix)
         self.ffprobe = probe if probe.is_file() else None
+        exiftool = exiftool or os.environ.get('LUZ_EXIFTOOL') or shutil.which('exiftool')
+        self.exiftool = Path(exiftool).resolve() if exiftool else None
         self.cache_bytes = cache_bytes
         self.lock = threading.RLock()
         self.cache_lock = threading.RLock()
@@ -109,6 +112,11 @@ class Library:
                 if not backup.exists():
                     with contextlib.closing(sqlite3.connect(backup)) as destination:
                         db.backup(destination)
+            if db.execute("PRAGMA table_info(album_manifests)").fetchall() and not db.execute("PRAGMA table_info(photo_locations)").fetchall():
+                backup = self.data / 'library-v7-backup.sqlite'
+                if not backup.exists():
+                    with contextlib.closing(sqlite3.connect(backup)) as destination:
+                        db.backup(destination)
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY,value TEXT NOT NULL)")
@@ -169,7 +177,12 @@ class Library:
                 asset_id TEXT NOT NULL,revision TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(source_id,folder,asset_id))""")
             db.execute('CREATE INDEX IF NOT EXISTS album_assets_identity ON album_assets(source_id,asset_id)')
             initialize_favorites(db)
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','7')")
+            db.execute("""CREATE TABLE IF NOT EXISTS photo_locations (
+                photo_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+                size INTEGER NOT NULL,mtime INTEGER NOT NULL,state TEXT NOT NULL,
+                latitude REAL,longitude REAL,error TEXT NOT NULL DEFAULT '')""")
+            db.execute("CREATE INDEX IF NOT EXISTS locations_pending ON photo_locations(state) WHERE state='pending'")
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','8')")
             db.execute("DELETE FROM settings WHERE key='root'")
             db.execute("UPDATE sources SET state='queued' WHERE state='scanning'")
 
@@ -249,6 +262,8 @@ class Library:
         while not self.stop.is_set():
             self.metadata_wake.clear()
             try:
+                if self._location_batch():
+                    continue
                 with self.db() as db:
                     sources = db.execute("""SELECT s.id FROM sources s WHERE s.state!='offline'
                         AND EXISTS(SELECT 1 FROM visible_photos p WHERE p.source_id=s.id AND p.metadata_state='pending')
@@ -260,6 +275,9 @@ class Library:
                     if self.stop.is_set():
                         return
                     self._metadata_batch(source["id"])
+                    with self.db() as db:
+                        if db.execute("SELECT 1 FROM photo_locations WHERE state='pending' LIMIT 1").fetchone():
+                            break
             except Exception as error:
                 print(f"Metadata indexing paused: {type(error).__name__}", flush=True)
                 self.stop.wait(1)
@@ -303,6 +321,9 @@ class Library:
                 self._save_metadata(source_id, results)
                 results.clear()
                 last_save = time.monotonic()
+            with self.db() as db:
+                if db.execute("SELECT 1 FROM photo_locations WHERE state='pending' LIMIT 1").fetchone():
+                    break
         self._save_metadata(source_id, results)
 
     def _save_metadata(self, source_id, results):
@@ -888,6 +909,45 @@ class Library:
         if not real.is_relative_to(root) or not real.is_file():
             raise PermissionError("Outside photo source")
         return real
+
+    def photo_location(self, ident, retry=False):
+        row, path = self.photo(ident)
+        stat = path.stat()
+        with self.lock, self.db() as db:
+            cached = db.execute('SELECT * FROM photo_locations WHERE photo_id=?', (ident,)).fetchone()
+            if not cached or (cached['size'], cached['mtime']) != (stat.st_size, stat.st_mtime_ns) or retry and cached['state'] == 'error':
+                db.execute("INSERT OR REPLACE INTO photo_locations VALUES (?,?,?,'pending',NULL,NULL,'')", (ident, stat.st_size, stat.st_mtime_ns))
+                cached = db.execute('SELECT * FROM photo_locations WHERE photo_id=?', (ident,)).fetchone()
+        if cached['state'] == 'pending':
+            self.metadata_wake.set()
+        return {key: cached[key] for key in ('state', 'latitude', 'longitude', 'error')}
+
+    def _location_batch(self):
+        with self.db() as db:
+            row = db.execute("SELECT * FROM photo_locations WHERE state='pending' ORDER BY rowid LIMIT 1").fetchone()
+        if not row:
+            return False
+        state, latitude, longitude, error = 'empty', None, None, ''
+        try:
+            _, path = self.photo(row['photo_id'])
+            before = path.stat()
+            if (before.st_size, before.st_mtime_ns) != (row['size'], row['mtime']):
+                raise MetadataError('file_changed')
+            location = read_location(path, self.exiftool, self.stop)
+            after = path.stat()
+            if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                raise MetadataError('file_changed')
+            if location:
+                state, latitude, longitude = 'ready', location['latitude'], location['longitude']
+        except MetadataCancelled:
+            return True
+        except (OSError, ValueError, subprocess.SubprocessError) as failure:
+            state, error = 'error', str(failure) if isinstance(failure, MetadataError) else 'unreadable'
+        with self.lock, self.db() as db:
+            db.execute("""UPDATE photo_locations SET state=?,latitude=?,longitude=?,error=?
+                WHERE photo_id=? AND size=? AND mtime=? AND state='pending'""",
+                (state, latitude, longitude, error, row['photo_id'], row['size'], row['mtime']))
+        return True
 
     def photo_row(self, ident):
         if not re.fullmatch(r"[0-9a-f]{32}", ident):

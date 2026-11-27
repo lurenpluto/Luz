@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
+import os
+import shutil
 import re
 import subprocess
 import time
@@ -161,3 +164,63 @@ def read_metadata(path, ffprobe, stop):
         return parse_probe(json.loads(output))
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         raise MetadataError("invalid_metadata") from error
+
+
+def parse_location(payload):
+    if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], dict):
+        raise MetadataError('invalid_metadata')
+    tags = payload[0]
+    if 'Error' in tags:
+        raise MetadataError('unreadable')
+    if 'GPSLatitude' not in tags and 'GPSLongitude' not in tags:
+        return None
+    datum = re.sub(r'[^A-Z0-9]', '', str(tags.get('GPSMapDatum', 'WGS84')).upper())
+    if datum not in ('WGS84', 'WGS1984'):
+        raise MetadataError('unsupported_gps_datum')
+    latitude, longitude = tags.get('GPSLatitude'), tags.get('GPSLongitude')
+    for value, limit in [(latitude, 90), (longitude, 180)]:
+        if type(value) not in (int, float) or not math.isfinite(value) or abs(value) > limit:
+            raise MetadataError('invalid_gps')
+    return {'latitude': latitude, 'longitude': longitude}
+
+
+def read_location(path, exiftool, stop):
+    if not exiftool:
+        raise MetadataError('exiftool_unavailable')
+    command = [str(exiftool)]
+    if os.name == 'nt' and exiftool.suffix.lower() != '.exe':
+        perl = shutil.which('perl')
+        if not perl:
+            raise MetadataError('exiftool_unavailable')
+        command.insert(0, perl)
+    name = str(path.resolve())
+    if any(character in name for character in '\r\n'):
+        raise MetadataError('unsupported_filename')
+    command += ['-config', '', '-j', '-n', '-GPSLatitude', '-GPSLongitude', '-GPSMapDatum', '-charset', 'filename=UTF8', '-@', '-']
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)
+    started = time.monotonic()
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=flags) as process:
+        argument = (name + '\n').encode('utf-8')
+        while True:
+            try:
+                output, _ = process.communicate(input=argument, timeout=.2)
+                break
+            except subprocess.TimeoutExpired:
+                argument = None
+                if stop.is_set() or time.monotonic() - started >= 8:
+                    process.kill(); process.communicate()
+                    if stop.is_set():
+                        raise MetadataCancelled()
+                    raise MetadataError('location_timeout')
+        if stop.is_set():
+            raise MetadataCancelled()
+        if process.returncode:
+            raise MetadataError('location_failed')
+    if len(output) > 2 * 1024 * 1024:
+        raise MetadataError('metadata_too_large')
+    try:
+        return parse_location(json.loads(output))
+    except (ValueError, TypeError) as error:
+        if isinstance(error, MetadataError):
+            raise
+        raise MetadataError('invalid_metadata') from error

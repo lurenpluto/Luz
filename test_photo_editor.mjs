@@ -3,16 +3,17 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import vm from 'node:vm';
 
-function setup(api) {
+function setup(metadataApi, locationApi=async()=>({state:'empty'})) {
+  const api=(path,body)=>path.startsWith('photo-location/')?locationApi(path,body):metadataApi(path,body);
   class Node {
     constructor(){this.value='';this.hidden=false;this.disabled=false;this.textContent='';this.listeners={};this.children=[];this.classList={toggle(){}};}
     addEventListener(name,fn){this.listeners[name]=fn;}
-    focus(){} setAttribute(k,v){this[k]=v;} append(...items){this.children.push(...items);} replaceChildren(...items){this.children=items;}
+    focus(){} removeAttribute(k){delete this[k];} setAttribute(k,v){this[k]=v;} append(...items){this.children.push(...items);} replaceChildren(...items){this.children=items;}
     showModal(){this.open=true;}
     close(){this.open=false;this.listeners.close?.();}
   }
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);};
-  const context=vm.createContext({module:{exports:{}},document:{getElementById:get,createElement:()=>new Node()}});
+  const context=vm.createContext({module:{exports:{}},setTimeout,clearTimeout,document:{getElementById:get,createElement:()=>new Node()}});
   vm.runInContext(readFileSync(new URL('web/photo-editor.js',import.meta.url),'utf8'),context);
   const saved=[];
   const editor=new context.module.exports.LuzPhotoEditor({api,onSaved:(...args)=>saved.push(args)});
@@ -96,4 +97,30 @@ test('reopen during pending save refreshes to the confirmed revision',async()=>{
 test('unsupported sidecar disables editor and provides reload',async()=>{
   const {editor,get}=setup(async()=>{throw new Error('格式不支持');});await editor.open();
   assert.equal(get('photo-info-fields').disabled,true);assert.equal(get('photo-info-save').disabled,true);assert.equal(get('photo-info-reload').hidden,false);
+});
+
+test('location renders zero coordinates and builds an explicit map link',async()=>{
+  const {editor,get}=setup(async()=>data(),async()=>({state:'ready',latitude:0,longitude:0}));await editor.open();
+  assert.equal(get('location-map').hidden,false);assert.match(get('location-map').href,/mlat=0.000000&mlon=0.000000/);assert.equal(get('location-privacy').hidden,false);
+  editor.hide();
+});
+test('late location cannot leak previous coordinates into another photo',async()=>{
+  const pending=deferred();let count=0;
+  const {editor,get}=setup(async()=>data(),()=>++count===1?pending.promise:Promise.resolve({state:'empty'}));
+  await editor.open();await editor.show({id:'two',name:'two.jpg'});pending.resolve({state:'ready',latitude:22,longitude:114});await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(get('location-map').hidden,true);assert.equal(get('location-map').href,undefined);assert.match(get('location-status').textContent,/未读取到/);
+});
+test('location failure does not disable text editing and exposes retry',async()=>{
+  const {editor,get}=setup(async()=>data(),async()=>{throw new Error('目录不可用');});await editor.open();
+  assert.equal(get('photo-info-save').disabled,false);assert.equal(get('location-retry').hidden,false);assert.equal(get('location-map').hidden,true);
+});
+test('invalid coordinates never become external map links',async()=>{
+  for(const latitude of [NaN,Infinity,91,'22.5']){
+    const {editor,get}=setup(async()=>data(),async()=>({state:'ready',latitude,longitude:114}));await editor.open();
+    assert.equal(get('location-map').hidden,true);assert.equal(get('location-retry').hidden,false);
+  }
+});
+test('closing details cancels pending location polling',async()=>{
+  const {editor,get}=setup(async()=>data(),async()=>({state:'pending'}));await editor.open();
+  assert.ok(editor.locationTimer);editor.hide();assert.equal(editor.locationTimer._destroyed,true);assert.equal(get('location-map').hidden,true);
 });

@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from library import Library, SourceError
 from portable_favorites import principal
+from photo_maps import PhotoMaps, MapsError
 
 
 BASE = "/photo-album/"
@@ -70,6 +71,7 @@ class AlbumServer(ThreadingHTTPServer):
 
     def __init__(self, address, library, auth, hosts, zone_host=None):
         self.library = library
+        self.maps = PhotoMaps(library)
         self.auth = auth
         self.hosts = set(hosts)
         self.zone_host = zone_host
@@ -77,7 +79,7 @@ class AlbumServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Luz/0.7.0"
+    server_version = "Luz/0.8.0"
 
     def log_message(self, format, *args):
         pass
@@ -130,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
             if not target.path.startswith(BASE):
                 return self.response(404, {"error": "Not found"})
             path = target.path[len(BASE):]
-            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "timeline.js": "timeline.js", "albums.js": "albums.js", "album-editor.js": "album-editor.js", "favorites.js": "favorites.js", "photo-editor.js": "photo-editor.js", "style.css": "style.css", "icon.svg": "icon.svg"}
+            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "timeline.js": "timeline.js", "albums.js": "albums.js", "album-editor.js": "album-editor.js", "favorites.js": "favorites.js", "photo-editor.js": "photo-editor.js", "maps.js": "maps.js", "style.css": "style.css", "icon.svg": "icon.svg"}
             if path in static:
                 file = WEB / static[path]
                 content_type = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}[file.suffix]
@@ -140,6 +142,17 @@ class Handler(BaseHTTPRequestHandler):
             params = parse_qs(target.query, keep_blank_values=True)
             value = lambda name, default="": params.get(name, [default])[0]
             library = self.server.library
+            if path == 'api/map-settings':
+                return self.response(200, self.server.maps.settings())
+            place = re.fullmatch(r'api/photo-place/([0-9a-f]{32})', path)
+            map_image = re.fullmatch(r'api/photo-map/([0-9a-f]{32})', path)
+            if place or map_image:
+                if self.command == 'HEAD':
+                    return self.response(405, {'error': '位置查询需要 GET 请求'})
+                if place:
+                    return self.response(200, self.server.maps.details(place[1]))
+                body, kind = self.server.maps.image(map_image[1], value('ticket'))
+                return self.response(200, body, kind)
             if path == "api/status":
                 return self.response(200, library.status(value("source")))
             if path == "api/directories":
@@ -154,6 +167,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "api/photos":
                 offset = max(0, min(int(value("offset", "0")), 10_000_000))
                 return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source"), value("year"), value("month"), value("revision"), value("anchor"), value("direct") == "1", value("favorites") == "1"))
+            photo_location = re.fullmatch(r"api/photo-location/([0-9a-f]{32})", path)
+            if photo_location:
+                return self.response(200, library.photo_location(photo_location[1], value('retry') == '1'))
             photo_metadata = re.fullmatch(r"api/photo-metadata/([0-9a-f]{32})", path)
             if photo_metadata:
                 return self.response(200, library.photo_metadata(photo_metadata[1]))
@@ -179,6 +195,8 @@ class Handler(BaseHTTPRequestHandler):
                     content_type = "image/jpeg"
                 return self.file_response(file, content_type, disposition)
             self.response(404, {"error": "Not found"})
+        except MapsError as error:
+            self.response(error.status, {"error": str(error)})
         except SourceError as error:
             self.response(error.status, {"error": str(error), "source_id": error.source_id})
         except (FileNotFoundError, PermissionError):
@@ -245,7 +263,8 @@ class Handler(BaseHTTPRequestHandler):
             photo_metadata = re.fullmatch(re.escape(BASE) + r"api/photo-metadata/([0-9a-f]{32})", path)
             album_metadata = path == BASE + "api/album-metadata"
             migration = path == BASE + "api/favorites/migrate"
-            if not favorite and not migration and not album_metadata and not photo_metadata and path != BASE + "api/sources" and not re.fullmatch(re.escape(BASE) + r"api/sources/[0-9a-f]{32}/(rename|scan|remove)", path):
+            maps_settings = path == BASE + "api/map-settings"
+            if not maps_settings and not favorite and not migration and not album_metadata and not photo_metadata and path != BASE + "api/sources" and not re.fullmatch(re.escape(BASE) + r"api/sources/[0-9a-f]{32}/(rename|scan|remove)", path):
                 return self.read_only()
             if not self.authorized():
                 return self.login_required(host.hostname)
@@ -267,6 +286,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise SourceError("请求内容格式无效。")
             library = self.server.library
+            if maps_settings:
+                return self.response(200, self.server.maps.settings(payload))
             if photo_metadata:
                 if set(payload) != {'revision', 'changes'} or not isinstance(payload['changes'], dict):
                     raise SourceError('请提供照片信息版本和修改字段。')
@@ -295,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
             if action == "scan":
                 return self.response(202, library.request_scan(ident))
             return self.response(200, library.remove_source(ident))
+        except MapsError as error:
+            self.response(error.status, {"error": str(error)})
         except SourceError as error:
             self.response(error.status, {"error": str(error), "source_id": error.source_id})
         except (ValueError, UnicodeError):
@@ -315,12 +338,13 @@ def main():
     parser.add_argument("--root", type=Path)
     parser.add_argument("--data-dir", type=Path, default=Path(__file__).parent / ".local")
     parser.add_argument("--ffmpeg", type=Path, required=True)
+    parser.add_argument("--exiftool", type=Path)
     parser.add_argument("--owner", required=True)
     parser.add_argument("--zone-host", required=True)
     parser.add_argument("--port", type=int, default=47831)
     parser.add_argument("--identity-endpoint", default="http://127.0.0.1:4020/kapi/control-panel")
     args = parser.parse_args()
-    library = Library(args.root, args.data_dir, args.ffmpeg, owner=principal(args.owner,args.zone_host))
+    library = Library(args.root, args.data_dir, args.ffmpeg, owner=principal(args.owner,args.zone_host), exiftool=args.exiftool)
     auth = BuckyAuth(args.owner, args.identity_endpoint)
     server = AlbumServer(("127.0.0.1", args.port), library, auth, ["127.0.0.1", "localhost", args.zone_host, "sys." + args.zone_host, "photo-album." + args.zone_host], args.zone_host)
     threading.Thread(target=library.background_scan, daemon=True).start()

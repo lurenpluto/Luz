@@ -91,7 +91,7 @@ class EditTests(unittest.TestCase):
         self.assertTrue(self.library.photos('','',0,'timeline')['items'][0]['favorite'])
         with self.library.db() as db:
             self.assertEqual(ids,{row[0] for row in db.execute('SELECT id FROM photos')})
-            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()[0],'7')
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()[0],'8')
         with contextlib.closing(sqlite3.connect(data/'library-v4-backup.sqlite')) as db:
             self.assertEqual(db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()[0],'4')
             self.assertEqual(db.execute('SELECT count(*) FROM photos').fetchone()[0],2)

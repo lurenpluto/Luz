@@ -1,7 +1,8 @@
 class LuzPhotoEditor {
-  constructor({api, onSaved, onError}) {
-    Object.assign(this, {api, onSaved, onError});
+  constructor({api, onSaved, onError, maps}) {
+    Object.assign(this, {api, onSaved, onError, maps});
     this.generation = 0; this.pending = new Set(); this.drafts = new Map();
+    this.$('location-retry').onclick = () => this.loadLocation(true);
     this.$('photo-info').onclick = () => this.toggle();
     this.$('photo-info-form').onsubmit = event => { event.preventDefault(); this.save(); };
     this.$('photo-info-close').onclick = () => this.hide(true);
@@ -23,7 +24,7 @@ class LuzPhotoEditor {
     else this.drafts.delete(this.item.id);
   }
   show(item) {
-    this.stash(); this.generation++; this.item = item; this.data = null;
+    this.stash(); this.maps?.close(); clearTimeout(this.locationTimer); this.generation++; this.item = item; this.data = null;
     this.$('photo-info').disabled = false;
     if (this.expanded) return this.open();
   }
@@ -33,7 +34,7 @@ class LuzPhotoEditor {
     this.$('photo-info').setAttribute('aria-expanded', String(expanded));
   }
   hide(focus = false) {
-    this.stash(); this.generation++; this.layout(false); this.data = null;
+    this.stash(); this.maps?.close(); clearTimeout(this.locationTimer); this.generation++; this.layout(false); this.data = null;
     if (focus) this.$('photo-info').focus({preventScroll:true});
   }
   close() {
@@ -58,7 +59,7 @@ class LuzPhotoEditor {
     if (!this.item) return;
     if (discard) this.drafts.delete(this.item.id); else this.stash();
     const generation = ++this.generation, item = this.item;
-    this.data = null; this.blocked = true; this.layout(true); this.renderFacts();
+    this.data = null; this.blocked = true; this.layout(true); this.renderFacts(); this.loadLocation();
     this.$('photo-info-fields').disabled = true; this.$('photo-info-save').disabled = true;
     this.$('photo-info-reload').hidden = true; this.$('photo-info-error').hidden = true;
     this.$('photo-info-status').textContent = '正在读取照片信息…';
@@ -81,6 +82,37 @@ class LuzPhotoEditor {
     } catch (error) {
       if (generation !== this.generation) return;
       this.error(error); this.$('photo-info-status').textContent = ''; this.$('photo-info-reload').hidden = false;
+    }
+  }
+  async loadLocation(retry = false, started = Date.now()) {
+    clearTimeout(this.locationTimer);
+    if (!this.item || !this.expanded) return;
+    const generation = this.generation, item = this.item;
+    this.$('location-status').textContent = '正在读取拍摄位置…';
+    for (const id of ['location-coordinates','location-map','location-privacy','location-retry']) this.$(id).hidden = true;
+    this.$('location-map').removeAttribute('href');
+    this.$('location-privacy').textContent = '点击后会向 OpenStreetMap 提供此坐标。';
+    this.maps?.close();
+    try {
+      const result = await this.api('photo-location/' + item.id + (retry ? '?retry=1' : ''));
+      if (generation !== this.generation || !this.expanded) return;
+      if (result.state === 'pending') {
+        if (Date.now() - started < 30000) this.locationTimer = setTimeout(() => this.loadLocation(false,started),1000);
+        else { this.$('location-status').textContent = '位置仍在后台读取，稍后可重试。'; this.$('location-retry').hidden = false; }
+        return;
+      }
+      if (result.state === 'empty') { this.$('location-status').textContent = '未读取到 GPS 位置信息'; return; }
+      if (result.state !== 'ready' || !Number.isFinite(result.latitude) || !Number.isFinite(result.longitude) || Math.abs(result.latitude)>90 || Math.abs(result.longitude)>180) throw new Error('暂时无法读取拍摄位置');
+      const lat = result.latitude.toFixed(6), lon = result.longitude.toFixed(6);
+      this.$('location-coordinates').textContent = Math.abs(result.latitude).toFixed(6) + '° ' + (result.latitude<0?'S':'N') + ' · ' + Math.abs(result.longitude).toFixed(6) + '° ' + (result.longitude<0?'W':'E');
+      this.$('location-map').href = 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '#map=16/' + lat + '/' + lon;
+      this.$('location-status').textContent = '';
+      for (const id of ['location-coordinates','location-map','location-privacy']) this.$(id).hidden = false;
+      this.maps?.open(item);
+    } catch (error) {
+      if (generation !== this.generation || !this.expanded) return;
+      this.$('location-status').textContent = error.message; this.$('location-retry').hidden = false;
+      this.onError?.(error,this.$('location-status'));
     }
   }
   error(error) {

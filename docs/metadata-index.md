@@ -95,3 +95,18 @@ GET /photo-album/api/timeline?source=<source_id>
 - 十万条合成 SQLite 索引的单次本机测量：首页 19.62 ms、指定月份 3.74 ms、年月统计 129.27 ms、状态汇总 61.08 ms。这仅测数据库读取，不包括真实磁盘扫描、图片探测、网络或页面渲染，不能作为真实图库吞吐承诺。
 
 未验证真实私人图库、HEIC/HEIF/AVIF 实际样本、实体手机以及升级后的真实 Zone SSO。照片墙虚拟化已在第三步接入；目录自动分层与收藏持久化仍属于后续工作。BuckyOS CLI/API、共享协议和分发 skill 未改变，系统手册无需更新；本仓库的安装清单、接口说明、README 与 AGENTS 已同步。
+
+
+## GPS 位置读取（0.7.1）
+
+照片详情按需请求 `GET /photo-album/api/photo-location/<photo_id>`，沿用 owner 鉴权。HTTP只验证来源/文件、读取SQLite缓存和排队，不同步执行元数据工具。响应包含 `state`（pending/ready/empty/error）、`latitude`、`longitude`、`error`；error为稳定的错误代码，工具不可用不能当作没有GPS。`?retry=1`仅把失败记录重新排队，无自动失败重试循环。
+
+后台复用单元数据线程，每张正在整理的照片结束后优先处理位置请求，执行ExifTool只读查询（禁用个人配置、只选GPS坐标与datum，8秒超时、2MiB输出上限）。支持Windows独立版或配置的Perl版；应用不执行写标签参数。坐标必须为有限数字且在合法范围，明确非WGS84 datum不直接链接地图。只读当前物理文件的内嵌GPS，不继承原版位置，不编辑GPS，不从XMP旁车添加或合并位置。文件路径含换行时拒绝交给参数行接口。
+
+schema8新增 `photo_locations(photo_id,size,mtime,state,latitude,longitude,error)`，外键随来源/照片索引删除；升级前备份v7数据库。缓存只随详情请求创建，包含没有GPS的结果；原文件size/mtime变化后失效。读前后核对文件状态，过期结果不能覆盖新任务；GPS缓存不更新时间轴revision，不触发全库元数据重扫或照片重排。缓存可删除重建，GPS正式来源仍是原照片。
+
+界面等待期间不阻塞XMP编辑；每秒查询一次pending结果，30秒后提供手动重试。切图/关闭详情停止轮询并忽略迟到响应。有坐标时显示方向与数值，以及OpenStreetMap外链；没有地图组件、瓦片请求、地名查询或API key成本。只有用户点击外链才向地图服务提供坐标，链接禁止发送Referer。未读取到GPS时显示明确提示，不推断城市或使用其他照片的位置。
+
+依据：[ExifTool官方安装说明](https://exiftool.org/install.html)、[GPS字段](https://exiftool.org/TagNames/GPS.html)、[OpenStreetMap链接格式](https://wiki.openstreetmap.org/wiki/Browsing)。真实JPEG与HEIC只读验证见联调记录。容器试验包仍不包含ExifTool；若运行环境未提供该工具，GPS不可用，不表示原照片没有位置。
+
+0.8.0在上述GPS基础上增加可配置的按需城市与静态地图；未启用时保持坐标/外链，详情之外不触发在线查询。新增服务不改变schema8或GPS缓存，详见[地图接入](photo-maps.md)。

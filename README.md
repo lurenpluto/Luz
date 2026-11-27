@@ -2,7 +2,7 @@
 
 把光装进相框。Luz 是运行在 BuckyOS 上的个人只读照片相册：原照片留在磁盘原位置，后台建立索引，浏览时按需生成预览。
 
-源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.7.0**，支持多来源、日期时间轴、目录相册与合集、可携带相册信息，以及独立收藏页。
+源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.8.0**，支持多来源、日期时间轴、目录相册与合集、可携带相册信息，以及独立收藏页。
 
 ## 当前功能
 
@@ -50,9 +50,11 @@
 
 电脑上照片和相册详情显示在右侧，宽屏内容区随之收窄；窄屏使用覆盖式侧栏，手机使用可收起的底部详情抽屉。I 展开/收起详情，Esc 优先收起详情再关闭大图；输入文字时不会触发照片切换或收藏快捷键。详情打开后，左右切图会同步显示当前照片的信息。
 
+说明和标签默认只占一行，聚焦后展开输入，保存按钮改为紧凑样式。仍需点击保存，失焦不会自动写入。
+
 未保存的修改会按照片/相册暂存在当前页面内存中，收起详情、切图和页面内切换后可恢复；刷新网页或关闭浏览器会丢失未保存草稿。明确点击“保存修改”才写旁车。外部修改导致版本冲突时保留可复制的草稿，要求主动重读，不覆盖其他软件的数据。相册封面快捷操作不提交未保存的名称和说明。
 
-照片详情使用已有索引展示日期及其来源、尺寸、文件大小、来源、目录和编辑版本关系；本版没有新增相机参数或 GPS 解析。保存格式、HTTP 协议及 SQLite schema7 均不变，没有新增依赖。
+照片详情使用已有索引展示日期及其来源、尺寸、文件大小、来源、目录和编辑版本关系；GPS 使用 ExifTool 按需读取。设置中启用 Google Maps 或高德后，只有打开有 GPS 的照片详情才查询国家/省州/城市并显示静态小地图，点击可打开完整地图；未启用时保留坐标和 OpenStreetMap 外链。没有全库在线查询，未新增相机参数。原图及 JSON/XMP 保存格式不变；schema8 增加可重建的位置缓存，详见 [位置读取](docs/metadata-index.md#gps-位置读取071)。
 
 ## 照片来源与设置
 
@@ -77,9 +79,12 @@
 | 已安装的 BuckyOS | Control Panel 身份接口、SSO、网关与静态 App 托管 |
 | `buckyos` CLI | 构建、验证 PIKG，以及安装应用 |
 | FFmpeg / FFprobe | 图片转换及首帧元数据探测，复用 BuckyOS ext-core 中同目录的工具；没有新增 Python 包 |
+| ExifTool | 读取照片内嵌 GPS；native 实测 13.55，不作为 Python 包安装，仅调用只读参数 |
 | CYFS gateway 可执行文件 | 网关规则集成测试 |
 
 `pyproject.toml` 独立声明项目和 Python 版本，没有继承 BuckyOS 的 devkit 依赖。安装了 uv 时可使用 `uv run python ...`；也可以直接运行 Python，不需要先执行 `pip install .`。
+
+GPS 工具由 [ExifTool 官方安装说明](https://exiftool.org/install.html) 获取。Windows 解压完整发行目录，将 `exiftool(-k).exe` 改名为 `exiftool.exe`，保留同级 `exiftool_files/`；不能只复制 EXE。启动指定 `start.ps1 -ExifTool 'C:\tools\exiftool\exiftool.exe' ...`，或 `python server.py --exiftool <路径> ...`；也支持 `LUZ_EXIFTOOL` 环境变量或 PATH。`install_host.py --exiftool <路径> ...` 保存到 native 配置，后续升级保留已有路径。GPS 缺少工具时只提示位置不可用，其他相册功能仍可使用。ExifTool 不放入 Web PIKG，也不自动联网下载；分享 native 服务时需要同时准备这个工具。Windows 也支持 Perl 版，但需 PATH 中已有 Perl；推荐独立 Windows 包。
 
 当前前端未引入 BuckyOS WebSDK，登录通过已有 SSO 协议，后台调用 `auth.current_identity`。若以后需要 SDK，在本仓库显式声明依赖并记录版本；GitHub Git 源码依赖指定 `main`。
 
@@ -144,23 +149,23 @@ $buckyosCli = Join-Path $env:BUCKYOS_ROOT 'bin\buckyos.cmd'
 
 从其他源码目录复制来的 `dapp_dist/` 含有旧路径的构建归属记录，CLI 会拒绝覆盖。请先将旧产物备份到 `.local/`，再重新构建；无需修改应用源码或构建归属记录。
 
-产物为 `dapp_dist/photo-album-0.6.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
+产物为 `dapp_dist/photo-album-0.8.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
 
-仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.6.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
+仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.8.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
 
 安装到目标 Zone：
 
 ```powershell
 New-Item -ItemType Directory -Force ./.local | Out-Null
-& $buckyosCli app fetch ./dapp_dist/photo-album-0.6.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.6.0.pikg --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli app fetch ./dapp_dist/photo-album-0.8.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.8.0.pikg --plan ./.local/install-plan.json --policy local-developer
 ```
 
 以上 `--plan` 是首次安装流程。升级已有应用时不传 fresh-install 计划，直接预检和安装新包：
 
 ```powershell
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.6.0.pikg --dry-run --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.6.0.pikg --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.8.0.pikg --dry-run --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.8.0.pikg --policy local-developer
 ```
 
 根据目标 Zone 的安装策略确认实际升级范围。安装后从 BuckyOS 应用列表打开 Luz，或访问 `https://photo-album.<zone>/`。
@@ -193,7 +198,7 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 
 旧收藏升级前备份为 `library-v6-backup.sqlite` 并导出 `favorites-v6-export.json`，逐条迁移，成功前保留旧记录。离线或只读目录会显示待迁移状态，设置页可以重试；迁移完成前暂不允许移除对应来源。新收藏写入失败不会静默存回私有数据库。
 
-0.6.0 沿用 schema 7；从 schema 6 升级前生成 `library-v6-backup.sqlite`，从 schema 5 升级前生成 `library-v5-backup.sqlite`，从 schema 4 升级前生成 `library-v4-backup.sqlite`，从 schema 3 升级前生成 `library-v3-backup.sqlite`。从 v1/v2 直接升级保留对应旧版备份。回滚应停止后台并恢复升级前代码和数据库，不能让旧代码打开新版数据库。升级前额外备份运行目录的代码、配置与数据库；原图和可再生预览缓存无需复制。收藏 API、失败处理、键盘与性能复现见 [收藏与体验验收](docs/favorites.md)。
+0.8.0 沿用 schema 7；从 schema 6 升级前生成 `library-v6-backup.sqlite`，从 schema 5 升级前生成 `library-v5-backup.sqlite`，从 schema 4 升级前生成 `library-v4-backup.sqlite`，从 schema 3 升级前生成 `library-v3-backup.sqlite`。从 v1/v2 直接升级保留对应旧版备份。回滚应停止后台并恢复升级前代码和数据库，不能让旧代码打开新版数据库。升级前额外备份运行目录的代码、配置与数据库；原图和可再生预览缓存无需复制。收藏 API、失败处理、键盘与性能复现见 [收藏与体验验收](docs/favorites.md)。
 
 ## 测试
 
@@ -209,7 +214,7 @@ node --check web/albums.js
 node --check web/album-editor.js
 node --check web/favorites.js
 node --check web/photo-editor.js
-node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs test_favorites.mjs test_album_editor.mjs test_photo_editor.mjs
+node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs test_favorites.mjs test_album_editor.mjs test_photo_editor.mjs test_maps.mjs
 ```
 
 未指定环境变量时，测试尝试从 PATH 查找 `ffmpeg` 和 `cyfs_gateway`。缺少工具会跳过相应用例；跳过不代表验证通过。测试临时 HTTP 服务需要本机 loopback 监听权限。
@@ -245,6 +250,19 @@ node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mj
 
 明确保存时才创建 `.album/album.json`；指定封面所需的独立身份按需写入照片所在目录的 `.album/items/<UUID>.json`。这些是用户数据，应随照片目录备份；移除 Luz 来源不会删除它们。SQLite 只缓存这部分信息，复制目录后用新索引导入可恢复。只读来源仍可浏览，保存失败不会静默写到应用私有数据库。
 
-遇到其他程序修改 manifest，保存返回冲突并保留草稿，需要重新加载；不支持的版本和坏文件不会覆盖。收藏随目录保存；0.6.0 还支持照片 XMP 标题、说明与标签，见 [XMP 照片信息](docs/xmp-photo-metadata.md)。
+遇到其他程序修改 manifest，保存返回冲突并保留草稿，需要重新加载；不支持的版本和坏文件不会覆盖。收藏随目录保存；0.8.0 还支持照片 XMP 标题、说明与标签，见 [XMP 照片信息](docs/xmp-photo-metadata.md)。
 
 完整设计见 [可携带相册数据设计](docs/portable-album-data.md)，字段和读写约定见 [相册 manifest v1](docs/album-manifest.md)。本地示例交互：`python tools/album_metadata_fixture.py`，只使用 `.local/album-metadata-demo` 的示例照片。
+
+
+## 城市与小地图（0.8.0）
+
+打开设置，在“地图与位置”选择服务并填写自己的 API Key，勾选“打开照片详情时查询城市”，可另选“同时显示小地图”。保存不会调用服务；默认关闭，未配置不影响已有 GPS 与照片浏览。密钥不用发到聊天中，不写进 Git 或 PIKG。
+
+Google Maps：在自己的 Google Cloud 项目启用 **Geocoding API** 与 **Maps Static API**，开通结算，并给 Key 设置这两个 API 的限制。调用从 Luz 后台发出，不能使用仅限浏览器 Referer 的 Key；如出口 IP 固定，可再限制该 IP。两项服务均按对应计费规则使用，此版本不是免费的 Maps Embed iframe。高德使用 **Web 服务 API** 类型 Key，包含官方 GPS 坐标转换、逆地理编码、静态地图；第一版不自动按国家切换服务。
+
+只有照片详情展开、GPS已就绪且服务已启用时，才向所选服务发送坐标。原图、文件名、目录及相册账号不发送；地图图片经已鉴权的 Luz 后台返回，网页不拿到 Key。城市失败不阻止地图尝试；断网/额度不足显示错误与手动重试，已有照片继续浏览。关闭详情或切图后不再挂载旧结果；已经发出的外部请求不能撤回。
+
+Key保存在后台data/map-settings.json，普通用户native进程的磁盘权限边界与其他本机配置相同。读取设置只返回“已配置”状态和revision；留空保留同服务的Key，换服务需填对应Key，清除会禁用查询。升级安装保留该文件。不要将带Key的运行目录或备份公开分享。
+
+供应商返回的地址和地图不写入照片、旁车、SQLite或磁盘缓存；只合并正在进行的同坐标查询，重新打开详情可能再次计费。每进程最多2个外部并发、每秒3次/每分钟60次请求，上限是本地保护，不代替账号总额度设置。地图数据保留供应商归属及图片自带标识。API与验证边界见 [地图接入说明](docs/photo-maps.md)。

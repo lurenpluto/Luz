@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#20343b"><meta name="description" content="Luz · 记忆拾光，把光装进相框，珍藏自己的照片与回忆。">
 <title>Luz · 记忆拾光</title>
-<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.7.0">
+<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.8.0">
 </head>
 <body>
 <aside id="sidebar">
@@ -60,6 +60,21 @@
     <div id="settings-error" class="notice error" role="alert" hidden></div>
     <div id="sources-list" class="sources-list"></div>
     <div id="sources-empty" class="sources-empty" hidden><img src="icon.svg?v=0.1.4" alt="" width="64" height="64"><h2>给回忆一个入口</h2><p>选一个照片文件夹，剩下的交给 Luz。<br>原图留在原位，手机和电脑都能浏览。</p><ol class="onboarding-steps"><li><b>01</b> 选择电脑上的目录</li><li><b>02</b> Luz 自动整理照片</li><li><b>03</b> 随时回来重温</li></ol><button id="add-first-source" class="primary" disabled>添加照片来源</button></div>
+
+    <section class="maps-settings" aria-labelledby="maps-title">
+      <h2 id="maps-title">地图与位置</h2><p class="muted">只在打开有 GPS 的照片详情时查询城市与地图。不会批量查询图库，也不会上传原照片。</p>
+      <form id="maps-form"><fieldset id="maps-fields" disabled>
+        <label for="maps-provider">地图服务</label><select id="maps-provider"><option value="google">Google Maps</option><option value="amap">高德地图</option></select>
+        <p id="maps-help" class="field-hint"></p>
+        <label for="maps-key">API Key</label><input id="maps-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="256" placeholder="填写所选服务的 API Key">
+        <p class="field-hint">Key 只保存在运行 Luz 的电脑上，保存后不会回传到网页。服务商可能计费，请先设置额度限制。</p>
+        <label class="checkbox-label"><input id="maps-enabled" type="checkbox">打开照片详情时查询城市（将照片坐标发送给所选服务）</label>
+        <label class="checkbox-label"><input id="maps-show" type="checkbox" checked>同时显示小地图</label>
+        <label class="checkbox-label"><input id="maps-clear" type="checkbox">清除已保存的 Key 并关闭在线查询</label>
+        <button class="primary" type="submit">保存地图设置</button>
+      </fieldset></form><p id="maps-status" role="status" class="field-hint"></p><button id="maps-reload" type="button">重新读取设置</button>
+      <p class="field-hint">地图与地点名称来自所选服务，不写入照片或旁车。<a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noopener noreferrer">Google Maps 条款</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google 隐私政策</a> · <a href="https://lbs.amap.com/pages/terms" target="_blank" rel="noopener noreferrer">高德条款</a></p>
+    </section>
     <p class="settings-footnote">移除来源只会移除 Luz 中的关联、索引和预览缓存，原照片与相册元数据始终留在你的磁盘上。</p>
   </section>
 </main>
@@ -92,12 +107,12 @@
   <form id="album-edit-form" class="details-form">
     <fieldset id="album-edit-fields" disabled>
       <label for="album-edit-name">名称</label><input id="album-edit-name" maxlength="120" placeholder="留空则使用文件夹名称">
-      <label for="album-edit-description">说明</label><textarea id="album-edit-description" rows="4" maxlength="4000" placeholder="添加这段回忆的故事…"></textarea>
+      <label for="album-edit-description">说明</label><textarea id="album-edit-description" rows="1" maxlength="4000" placeholder="添加这段回忆的故事…"></textarea>
       <label>封面</label><div class="album-cover-settings"><img id="album-cover-current" alt="当前指定封面" hidden><div><p id="album-cover-label"></p><div class="album-cover-actions"><button id="album-cover-choose" type="button">选择照片</button><button id="album-cover-auto" type="button">恢复自动</button></div></div></div>
       <section id="album-cover-picker" hidden aria-label="选择相册封面"><label for="album-cover-search">在当前相册及子相册中查找</label><input id="album-cover-search" type="search" maxlength="200" placeholder="搜索照片名或文件夹"><div id="album-cover-grid"></div><p id="album-cover-status" role="status"></p><div class="album-cover-paging"><button id="album-cover-previous" type="button">上一页候选</button><button id="album-cover-next" type="button">下一页候选</button><button id="album-cover-retry" type="button" hidden>重新加载候选</button></div></section>
     </fieldset>
     <p id="album-edit-status" class="field-hint" role="status"></p><p id="album-edit-error" class="notice error" role="alert" hidden></p>
-    <div class="details-save"><button id="album-edit-reload" type="button" hidden>重新读取并放弃草稿</button><button id="album-edit-save" type="submit" class="primary" disabled>保存修改</button></div>
+    <div class="details-save"><button id="album-edit-reload" type="button" hidden>重新读取并放弃草稿</button><button id="album-edit-save" type="submit" disabled>保存</button></div>
   </form>
   <div class="details-section"><h3>详细信息</h3><dl id="album-facts" class="details-facts"></dl><p id="album-data-warning" class="album-data-warning" role="status"></p></div>
   <p class="details-footnote">相册信息随照片目录保存，原图和文件夹名称不变。</p>
@@ -116,12 +131,13 @@
     <form id="photo-info-form" class="details-form">
       <fieldset id="photo-info-fields" disabled>
         <label for="photo-info-title">标题</label><input id="photo-info-title" maxlength="300" placeholder="添加标题" autocomplete="off">
-        <label for="photo-info-description">说明</label><textarea id="photo-info-description" rows="4" maxlength="10000" placeholder="添加说明，记下这一刻…"></textarea>
-        <label for="photo-info-tags">标签</label><textarea id="photo-info-tags" rows="2" aria-describedby="photo-info-tags-hint" placeholder="每行一个标签"></textarea><p id="photo-info-tags-hint" class="field-hint">每行一个标签，逗号会完整保留。</p>
+        <label for="photo-info-description">说明</label><textarea id="photo-info-description" rows="1" maxlength="10000" placeholder="添加说明，记下这一刻…"></textarea>
+        <label for="photo-info-tags">标签</label><textarea id="photo-info-tags" rows="1" aria-describedby="photo-info-tags-hint" placeholder="每行一个标签"></textarea><p id="photo-info-tags-hint" class="field-hint">每行一个标签，逗号会完整保留。</p>
       </fieldset>
       <p id="photo-info-status" class="field-hint" role="status"></p><p id="photo-info-error" class="notice error" role="alert" hidden></p>
-      <div class="details-save"><button id="photo-info-reload" type="button" hidden>重新读取并放弃草稿</button><button id="photo-info-save" type="submit" class="primary" disabled>保存修改</button></div>
+      <div class="details-save"><button id="photo-info-reload" type="button" hidden>重新读取并放弃草稿</button><button id="photo-info-save" type="submit" disabled>保存</button></div>
     </form>
+    <section id="photo-location" class="details-section location-section" aria-label="拍摄位置"><h3>拍摄位置</h3><p id="location-status" role="status"></p><p id="location-coordinates" hidden></p><div id="place-section" hidden><p id="place-label"></p><div id="place-card"></div><p id="place-attribution" translate="no"></p><p id="place-status" role="status"></p><button id="place-retry" type="button" hidden>重试城市与地图</button><button id="place-settings" type="button" hidden>设置地图服务</button></div><a id="location-map" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>在地图中查看 ↗</a><button id="location-retry" type="button" hidden>重试读取</button><p id="location-privacy" class="field-hint" hidden>点击后会向 OpenStreetMap 提供此坐标。</p></section>
     <div class="details-section"><h3>详细信息</h3><dl id="photo-facts" class="details-facts"></dl></div>
     <p class="details-footnote">说明与标签保存在照片旁，分享目录时也会一同分享；原图不变。<span id="photo-info-storage"></span></p>
   </section>
@@ -131,7 +147,8 @@
 <script src="timeline.js?v=0.3.0"></script>
 <script src="albums.js?v=0.7.0"></script>
 <script src="album-editor.js?v=0.7.0"></script>
-<script src="photo-editor.js?v=0.7.0"></script>
-<script src="app.js?v=0.7.0"></script>
+<script src="maps.js?v=0.8.0"></script>
+<script src="photo-editor.js?v=0.8.0"></script>
+<script src="app.js?v=0.8.0"></script>
 </body>
 </html>

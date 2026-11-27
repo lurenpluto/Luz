@@ -243,3 +243,41 @@ IAB在隔离的83张示例图库中验证标准相册/合集、直接保存说�
 native后台与Web PIKG均升级到0.7.0，构建/打包验证通过、安装任务Succeeded、包校验12/12。CLI仍打印staging lease expired清理警告；首次状态读到旧静态证据尚未就绪，稍后回读0.7.0、READY、1个就绪实例，并核对公网内容成功，没有改BuckyOS系统代码来规避。
 
 升级前备份：`H:\work\Luz\.local\runtime-backups\20261127-212809`。17个运行文件与源码逐字节一致，三个本机/公网入口的HTML及本次变更JS/CSS相同。schema7，149,772个物理文件、147,156张可见照片、2,616组编辑关联保留；已有1份manifest、1条身份绑定、收藏集合不变（真实收藏仍为0）。quick_check/foreign_key_check通过，收藏迁移待处理/失败/目录问题均为0；8次匿名接口检查均为401。审计与安装记录在忽略的 `.local/layout-*`，测试服务已停止。本布局批次保留未提交。
+
+
+## 2026-11-27：0.7.1 紧凑详情与按需 GPS
+
+上一批页面布局、详情侧栏与快捷封面已提交 `70f93cd`。本批将照片说明/标签及相册说明默认压缩为一行，编辑时展开，保留较小的显式“保存”按钮，没有改为失焦自动保存。编辑区在焦点离开整张表单时收起，避免点击保存过程中按钮移位。照片顶部操作按钮与下载链接统一高度、垂直居中；手机继续使用可横向滚动的工具栏和底部详情抽屉。
+
+用户明确批准引入 ExifTool 后，将它接入正式 GPS 读取：已有 FFprobe 对真实 HEIC 没有返回位置，ExifTool 13.55 可正确读取。工具来自官网指向的 SourceForge Windows 64 位发行包，完整目录安装于 native runtime 的 tools/exiftool-13.55，保留 exiftool_files。下载包自行计算的 SHA-256 为 `9fadaf5221dcb07a5d018e21c8529e257917d2fad1fdfc8e64855c4fb73293df`，这是下载产物记录，不宣称与发布方校验值比对。应用使用禁用个人配置的只读参数；原图不写入。安装器接受 --exiftool 并在后续升级保留配置，启动支持 LUZ_EXIFTOOL/PATH；Web PIKG 与容器试验包不捆绑此工具。
+
+新增带 owner 鉴权的 api/photo-location/<id> 和 schema8 photo_locations 缓存。仅打开照片详情时排队，共享元数据线程在当前照片处理结束后优先读取位置；HTTP 不同步运行 ExifTool，不重扫全库，不推进时间轴 revision。size/mtime 变化使缓存失效，失败支持显式重试，切换照片忽略旧响应。GPS 来自当前物理文件内嵌数据，不继承原版位置，不合并 XMP GPS。坐标显示在详情，OpenStreetMap 仅作为用户点击的外链，不加载瓦片、自动查询城市或引入地图 SDK/API key；坐标不会在浏览详情时自动发给地图服务。
+
+前端完整85项测试通过、无跳过，全部 web/*.js 语法和 git diff --check 通过。后台完整154项运行422秒，153项通过，收藏只读边界用例遇到一次 Windows ConnectionResetError；随后单独重跑 test_favorites 的8项均通过，没有修改该旧接口或掩盖失败，不把完整执行描述为全绿。GPS专项11项使用正式 Windows ExifTool 全部通过；完整回归的 XMP 互通与 GPS 真实 JPEG 用例使用作者 Perl 版通过，FFmpeg、gateway和真实HEIC样本均配置、无跳过。GPS测试覆盖合法范围/零坐标/datum、缓存与失效、读取期间文件变化、v7备份迁移、移除来源、鉴权、后台优先级和原图哈希/mtime不变。
+
+真实 IMG_9281.HEIC 与 IMG_E9281.HEIC 的 GPS 都读出并与独立 ExifTool 调用一致，两个原文件的 SHA-256 和修改时间保持不变。记录不包含具体私人坐标。IAB 隔离示例图库使用合成 GPS，验证坐标/外链、无GPS状态、切图清理、XMP保存回读及单次点击保存；1280×720 与390×844布局检查通过，手机没有页面横向溢出，编辑控件默认40px，桌面默认35px，顶部操作高度42px且对齐。控制台无JS错误，未访问任何真实位置地图外链，未给真实照片写测试XMP。截图在本会话visualizations目录。实体手机触控和已登录真实owner浏览器的GPS显示留待日常使用确认。
+
+升级前运行文件/配置/一致性数据库备份到忽略的 `.local/runtime-backups/20261127-221435`；schema8首次启动另生成 library-v7-backup.sqlite。native和Web PIKG均升级0.7.1，包验证12/12、安装Succeeded、回读READY及1个就绪实例。CLI仍有既有 staging lease expired 清理警告，实际版本与公网资源独立核验成功，未修改BuckyOS来规避。17个运行文件与源码一致，native、HTTPS后端路径和应用根路径的HTML/JS/CSS逐字节一致。
+
+部署审计：149,772个物理文件ID、147,156张可见照片、2,616组编辑关联、已有相册manifest及收藏集合保留；审计时2份manifest、2条身份绑定、收藏0。quick_check/foreign_key_check通过，收藏迁移待处理/失败/目录问题均0。GPS缓存0行，没有为全库排队；10次匿名读写/位置访问检查均返回401。真实HEIC目录XMP读取中位数1.58ms，仅是本机按需读取观察。审计、依赖来源、测试与安装记录在忽略的 `.local/gps-*`，演示服务已停止。
+
+主要入口为 metadata.py、library.py、server.py、web/photo-editor.js、web/app.js、HTML/CSS及native启动安装脚本；README、AGENTS、索引/XMP说明和容器验证边界同步更新。新增的是用户批准的外部元数据工具，没有新增Python/npm库，也没有改JSON/XMP持久格式。没有修改BuckyOS源码、系统协议、SDK、CLI或分发skills；系统手册没有对应实现变化，无需修改。本批0.7.1改动保留未提交。
+
+
+## 2026-11-27：0.8.0 按详情查询城市与小地图
+
+按用户确认实现第一版：只有打开有GPS的照片详情且启用地图服务后才查询。新增photo_maps.py、web/maps.js，设置页支持Google Maps/高德、API Key、查询开关、小地图开关、清除Key；用户选择Google作为真实海外照片验证的服务。Google走Geocoding API与Maps Static API，高德先官方GPS转换，再逆地理编码/静态地图；未接入百度或Google Embed。城市/地图来自同一所选供应商，不自动按国家切换。
+
+地图与城市查询由native后台执行，Key仅存data/map-settings.json，不回传配置接口、网页或错误信息，不随PIKG发行。默认未启用，不保存全库供应商地址。只合并同时进行的同坐标JSON请求，重开详情可能再次计费；地图以鉴权同源图片返回，180秒一次性ticket绑定照片及设置，配置修改/原图变化会失效。固定HTTPS供应商端点、无跳转、响应大小/类型限制、并发2、3次/秒和60次/分钟，保持CSP仅本站。供应商内容不写SQLite/XMP或磁盘缓存，保留来源标识；原图只读、schema8保持不变。后台错误和配额问题不阻止照片或XMP使用，手动重试，不自动循环调用。
+
+验证：相关后端48项全部通过、无跳过，命令为python -m unittest -v test_maps test_server test_gateway test_sources test_container test_location test_metadata.PayloadTests；FFmpeg/gateway/正式ExifTool显式配置。新地图12项覆盖Key隐私和CAS、禁用/pending无网络、Google地名解析与高德直辖市/坐标转换、城市失败仍可请求地图、地址不落盘、ticket绑定/失效/单次使用、权限/Origin/HEAD、错误脱敏和限流、同坐标并发合并。全套前端91项全部通过，包括6项地图状态用例、既有十万照片布局/分页回归。所有web脚本语法和git diff --check通过。本次未重复不受影响的全套照片/旁车后台测试。
+
+IAB在隔离示例图库验证保存设置、留空Key不回传、启用和清除、桌面照片详情的地名与地图、390px手机详情和设置无页面横向溢出。模拟供应商日志证明：配置保存、照片墙和仅大图阶段0请求，打开详情后恰好1次城市+1次静态图请求。没有测试时发送真实GPS给外部服务。城市明确标注“模拟数据”，地图为测试图形，不能当作Google真实地图验收；截图在本会话visualizations目录。控制台无JS错误，测试服务停止。
+
+宿主机用不含Key/坐标的请求连通maps.googleapis.com，收到预期400 JSON，证明DNS/TLS/网络可达，不代表账号权限或计费已通过。用户已被引导在已部署设置页自行填Key，需启用Geocoding API、Maps Static API及结算；截至本条记录，真实Google Key与成功返回尚未验证，高德也未做真实账号验证。实体手机触控与容器真实网络未实测。
+
+已升级native与Web PIKG至0.8.0，构建/打包通过、安装Succeeded、包校验12/12、回读READY和1个就绪实例。既有staging lease expired清理警告仍出现，版本与公网内容独立核验成功。升级前备份为忽略的.local/runtime-backups/20261127-224826；升级未传--exiftool仍保留原工具配置。19个运行文件与源码一致，native/HTTPS后端/应用根入口的HTML及JS/CSS一致。
+
+真实库保持149,772个物理文件ID、147,156张可见照片、2,616组编辑关联、2份manifest、2条身份绑定和原收藏集合（0）；GPS缓存已有3条，无全库在线查询。quick_check/foreign_key_check通过，收藏迁移待处理/失败/目录问题均0。18次匿名检查均401，包含地图设置读写、城市与地图图片。记录位于忽略的.local/maps-*。
+
+README、AGENTS、地图API说明、GPS索引文档、native与容器载荷清单同步。没有引入新的Python/npm/地图SDK依赖，没有修改BuckyOS源码、协议、SDK、系统CLI或内置skills，系统手册无对应实现变化。0.7.1与本批0.8.0改动仍未提交，未替用户创建Google账号、开通结算或接受服务协议。

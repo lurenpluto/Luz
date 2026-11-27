@@ -12,4 +12,6 @@ sys.stderr = sys.stdout
 sys.argv = [str(root / "server.py"), "--data-dir", str(root / "data"), "--ffmpeg", config["ffmpeg"], "--owner", config["owner"], "--zone-host", config["zone_host"]]
 if config.get("photo_root"):
     sys.argv.extend(["--root", config["photo_root"]])
+if config.get("exiftool"):
+    sys.argv.extend(["--exiftool", config["exiftool"]])
 server.main()

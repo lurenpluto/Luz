@@ -1,4 +1,5 @@
 import argparse
+import os
 import pathlib
 import shutil
 import sys
@@ -12,7 +13,10 @@ from tools.timeline_fixture import FixtureAuth, jpeg_size
 
 class DemoLibrary(Library):
     def _metadata_worker(self):
-        return
+        while not self.stop.is_set():
+            self.metadata_wake.clear()
+            if not self._location_batch():
+                self.metadata_wake.wait(1)
 
     def preview(self,ident,large=False,original=False):
         return self.photo(ident)[1]
@@ -37,7 +41,7 @@ def main():
         for index in range(count):
             target=folder/f'回忆_{index+1:03}.jpg'
             if not target.exists():shutil.copy2(assets[index%len(assets)],target)
-    library=DemoLibrary(root,base/'index',sys.executable);library.scan()
+    library=DemoLibrary(root,base/'index',os.environ.get('PHOTO_TEST_FFMPEG',sys.executable));library.scan()
     with library.db() as db:
         db.execute("UPDATE sources SET name='示例照片'")
         for row in db.execute('SELECT id,path FROM photos').fetchall():
