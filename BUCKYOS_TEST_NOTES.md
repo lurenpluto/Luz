@@ -136,3 +136,20 @@ warning: failed to release PIKG staging lease: RPC call error: Failed due to rea
 自动化浏览器已验证 native 入口的新页面与登录提示；该浏览器没有 owner 会话，未在真实账号下自动新增收藏。真实索引性能通过只读查询测量；收藏写入、跨页和布局的自动化验证使用隔离夹具。真实手机触摸、弱网、公网下载耗时和全库元数据完成后的最终性能仍未验证。
 
 最终部署核验：12 个运行文件与源码完全一致；本机、HTTPS native 路径和 HTTPS 应用根入口的 HTML 摘要均与源码匹配。149,772 个原索引 ID 全部保留，schema 4，quick_check 为 ok；真实库收藏仍为 0，未加入测试收藏。匿名 status、收藏读取及收藏写入均返回 401。部署回读见忽略的 .local/favorites-deployment-audit.json。测试夹具进程已停止，真实 Luz 与 BuckyOS 保持运行。
+
+
+## 2026-11-27：0.3.1 HEIC 拼图预览修复
+
+收藏与体验优化已提交 `2a586dd`。真实 HEIC 样本复现了现有预览命令失败：FFmpeg 9.0.2 为 Tile Grid 自动创建复杂滤镜图，Luz 又添加 `-vf scale`，输出报 “Simple and complex filtering cannot be used together for the same stream”。工具本身具有 HEVC 解码能力，没有安装新依赖或改动 BuckyOS 工具包。
+
+`library.py` 对 HEIC/HEIF/AVIF 使用实际完整图像的宽高计算预览尺寸，让 FFmpeg 在拼图后按输出尺寸缩放；普通格式继续使用原路径。`metadata.py` 读取主 Tile Grid 组件和旋转，不再把第一个 512×512 图块作为整图。优先选择 default 主图，避免选到辅助图/缩略图。接口与数据库 schema 仍为 4；内部 `heif_metadata_version` 保证已有 HEIF 尺寸只重新入队一次。照片 ID、来源、收藏和 JPEG/PNG 缓存保留，HEIF 预览缓存单独换版本。主图 EXIF 日期未由 FFprobe 暴露时，继续使用既定日期回退规则。
+
+回归：完整后台 79 项通过，无跳过（真实 FFmpeg、gateway 和 `PHOTO_TEST_HEIC` 样本）；另在真实图库 22,225 张 HEIC 中，按修改时间跨度抽查 12 张，覆盖横竖图、270° 旋转、4032×3024 / 5712×4284 等尺寸，24 份缩略图/大图全部生成，长边分别不超过 480 / 1920，比例检查通过。抽查原图 SHA-256 和 mtime 保持不变。真实 HTTP 用例验证 owner 返回 JPEG，匿名/其他身份仍为 401。样本、诊断日志和测试结果仅留在忽略的 `.local/heic-diagnosis/`、`.local/heic-full-tests.log`，不提交私人照片。
+
+已备份并将 native 后台与 PIKG 同步升级到 0.3.1。安装任务成功，12 项包验证通过；仍出现既有的 staging lease 释放过期警告。运行文件 12 项与源码一致，服务返回 Luz/0.3.1；149,772 个原照片 ID 全部保留，SQLite quick_check 为 ok。首次检查时已有 93 张 HEIC 完成正确尺寸回填，其余继续在后台处理；预览按需生成，无需等待全量完成。匿名 status/收藏读写仍为 401。升级前备份位置由 `.local/latest-runtime-backup.json` 指向。
+
+本轮没有改前端 JS/CSS、BuckyOS CLI/协议/共享类型或系统工具实现；不重复前端回归，BuckyOS 分发 skills 无需修改。已同步本仓库 README、AGENTS、元数据文档和包版本。尚未穷举所有 HEIF/AVIF 编码变体，也未在其他操作系统验证。
+
+参考：[FFmpeg 输出选项](https://ffmpeg.org/ffmpeg.html#Video-Options)、[FFmpeg 的 HEIF Tile Grid 支持](https://ffmpeg.org/pipermail/ffmpeg-cvslog/2024-February/141015.html)。实际修复依据为本机解码器输出和真实样本回归，不依赖仅凭扩展名推断能力。
+
+用户已在实际浏览器回测确认：HEIC 缩略图与大图均正常。

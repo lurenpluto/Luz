@@ -2,7 +2,7 @@
 
 把光装进相框。Luz 是运行在 BuckyOS 上的个人只读照片相册：原照片留在磁盘原位置，后台建立索引，浏览时按需生成预览。
 
-源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.3.0**，支持多来源、日期时间轴、目录相册与合集，以及独立收藏页。
+源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.3.1**，支持多来源、日期时间轴、目录相册与合集，以及独立收藏页。
 
 ## 当前功能
 
@@ -130,23 +130,23 @@ $buckyosCli = Join-Path $env:BUCKYOS_ROOT 'bin\buckyos.cmd'
 
 从其他源码目录复制来的 `dapp_dist/` 含有旧路径的构建归属记录，CLI 会拒绝覆盖。请先将旧产物备份到 `.local/`，再重新构建；无需修改应用源码或构建归属记录。
 
-产物为 `dapp_dist/photo-album-0.3.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
+产物为 `dapp_dist/photo-album-0.3.1.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
 
-仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.3.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
+仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.3.1，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
 
 安装到目标 Zone：
 
 ```powershell
 New-Item -ItemType Directory -Force ./.local | Out-Null
-& $buckyosCli app fetch ./dapp_dist/photo-album-0.3.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.3.0.pikg --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli app fetch ./dapp_dist/photo-album-0.3.1.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.3.1.pikg --plan ./.local/install-plan.json --policy local-developer
 ```
 
 以上 `--plan` 是首次安装流程。升级已有应用时不传 fresh-install 计划，直接预检和安装新包：
 
 ```powershell
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.3.0.pikg --dry-run --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.3.0.pikg --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.3.1.pikg --dry-run --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.3.1.pikg --policy local-developer
 ```
 
 根据目标 Zone 的安装策略确认实际升级范围。安装后从 BuckyOS 应用列表打开 Luz，或访问 `https://photo-album.<zone>/`。
@@ -169,11 +169,15 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 
 元数据待处理状态保存在 SQLite，重启可继续；未变化且已成功的照片不重复探测。目录离线保留队列，重连后检查更新继续处理；坏图、超时或缺少 FFprobe 会保留可用日期与未知尺寸，不阻塞其他照片。FFprobe 缺失时补齐现有工具包并重启后台，再检查更新。
 
+## HEIC 预览修复（0.3.1）
+
+保留现有 FFmpeg/FFprobe，无新增依赖。HEIC 拼图使用完整主图尺寸和旋转信息生成 JPEG 预览，避免缩放滤镜与 FFmpeg 自动拼图冲突。首次升级会仅将 HEIC/HEIF/AVIF 旧尺寸记录放回后台队列，并更新这些格式的预览缓存键；照片 ID、来源、收藏与其他格式缓存保留，无需移除或重新添加来源。原图继续只读，刷新页面即可按需重新生成预览，不必等全库索引完成。若 FFprobe 没有提供主图 EXIF 日期，仍按文件名、最近目录、修改时间回退，不把图块尺寸当成整张照片。
+
 ## 收藏与交互
 
 收藏保存在 Luz 数据目录的 `library.sqlite`，沿用 owner 登录鉴权，不写照片目录。移除来源或扫描确认照片删除时同步移除关联收藏；磁盘暂时离线不会清除。文件路径变化视为新照片，收藏不会自动跟随移动。当前仅支持相册 owner，共享同一账号的设备会看到相同收藏。
 
-0.3.0 使用 schema 4；从 schema 3 升级前生成 `library-v3-backup.sqlite`。从 v1/v2 直接升级保留对应旧版备份。回滚应停止后台并恢复升级前代码和数据库，不能让旧代码打开新版数据库。升级前额外备份运行目录的代码、配置与数据库；原图和可再生预览缓存无需复制。收藏 API、失败处理、键盘与性能复现见 [收藏与体验验收](docs/favorites.md)。
+0.3.1 使用 schema 4；从 schema 3 升级前生成 `library-v3-backup.sqlite`。从 v1/v2 直接升级保留对应旧版备份。回滚应停止后台并恢复升级前代码和数据库，不能让旧代码打开新版数据库。升级前额外备份运行目录的代码、配置与数据库；原图和可再生预览缓存无需复制。收藏 API、失败处理、键盘与性能复现见 [收藏与体验验收](docs/favorites.md)。
 
 ## 测试
 
@@ -182,7 +186,7 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 ```powershell
 $env:PHOTO_TEST_FFMPEG = Join-Path $env:BUCKYOS_ROOT 'tools\store\ext-core\conda\Library\bin\ffmpeg.exe'
 $env:PHOTO_TEST_GATEWAY = Join-Path $env:BUCKYOS_ROOT 'bin\cyfs-gateway\cyfs_gateway.exe'
-python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums test_favorites
+python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums test_favorites test_heif
 node --check web/app.js
 node --check web/timeline.js
 node --check web/albums.js
@@ -192,7 +196,7 @@ node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mj
 
 未指定环境变量时，测试尝试从 PATH 查找 `ffmpeg` 和 `cyfs_gateway`。缺少工具会跳过相应用例；跳过不代表验证通过。测试临时 HTTP 服务需要本机 loopback 监听权限。
 
-新增索引测试覆盖日期优先级与无效日期、拍摄时区、旋转尺寸、首批照片渐进可见、元数据阻塞时列表可用、重启续处理、离线恢复、文件变化竞态、稳定分页与年月接口鉴权。真实格式用例验证 JPEG EXIF 与 PNG/WebP/GIF/BMP/TIFF 尺寸；HEIC/HEIF/AVIF 样本与大规模真实图库需另行验证。
+新增索引测试覆盖日期优先级与无效日期、拍摄时区、旋转尺寸、首批照片渐进可见、元数据阻塞时列表可用、重启续处理、离线恢复、文件变化竞态、稳定分页与年月接口鉴权。真实格式用例验证 JPEG EXIF 与 PNG/WebP/GIF/BMP/TIFF 尺寸；设置 `PHOTO_TEST_HEIC` 为本机 HEIC 样本绝对路径，可运行只读 HEIC HTTP 预览回归。未配置时该用例明确跳过，不算通过。0.3.1 已验证实际 HEIC 拼图的横竖图、旋转和大小预览；其他 HEIF/AVIF 编码变体仍取决于 FFmpeg 支持。
 
 既有测试覆盖旧索引迁移、来源增删与重命名、重启恢复、离线缓存、扫描取消、同名文件与跨来源分页、同源管理请求、身份拒绝、目录边界、中文路径、分页与搜索、真实图片转换、原图未修改、Range/ETag、写请求拒绝、网关路由隔离及会话续期。前端状态测试覆盖连接中与失败、首次使用、扫描与空目录、来源离线、搜索及子文件夹范围。真实 Zone SSO、浏览器交接与跨设备访问需要单独联调。
 

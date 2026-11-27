@@ -42,7 +42,7 @@
 | `metadata_state` | `pending`、`ready`、`error`。`ready` 不代表一定存在 EXIF，可能使用合法的回退日期。 |
 | `metadata_error` | 失败时的简短代码，如 `probe_timeout`、`probe_failed`、`probe_unavailable`、`file_changed`；不返回原始工具输出。 |
 
-JPEG、PNG、WebP、GIF、BMP、TIFF、HEIC/HEIF、AVIF 都进入同一队列。实际日期和尺寸能否提取取决于当前 FFprobe 的解码与元数据支持。坏图或未支持的格式保留日期回退值、未知尺寸和失败状态；不推测尺寸，不生成原图副本。
+JPEG、PNG、WebP、GIF、BMP、TIFF、HEIC/HEIF、AVIF 都进入同一队列。实际日期和尺寸能否提取取决于当前 FFprobe 的解码与元数据支持。0.3.1 对 HEIF 容器读取 Tile Grid 主图组件与旋转，避免把 512px 图块计为整图；`heif_metadata_version` 设置确保旧 HEIF 尺寸只重新入队一次，schema 仍为 4，原照片与收藏不变。坏图或未支持的格式保留日期回退值、未知尺寸和失败状态；不推测尺寸，不生成原图副本。
 
 ## 按年月查询
 

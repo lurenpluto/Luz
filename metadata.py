@@ -8,6 +8,9 @@ import time
 from pathlib import PurePosixPath
 
 
+HEIF_EXTENSIONS = {".heic", ".heif", ".avif"}
+
+
 DATE_PATTERNS = [
     re.compile(r"(?<!\d)(\d{4})(\d{2})(\d{2})(?:[T_ -]?(\d{2})(\d{2})(\d{2}))?(?!\d)"),
     re.compile(r"(?<!\d)(\d{4})[-._](\d{1,2})[-._](\d{1,2})(?!\d)(?:[T _.-](\d{2})[:._-](\d{2})[:._-](\d{2})(?!\d))?"),
@@ -89,15 +92,21 @@ def parse_probe(payload):
     streams = payload.get("streams", [])
     frame = frames[0] if frames else {}
     stream = streams[0] if streams else {}
-    width, height = int(frame.get("width", stream.get("width", 0))), int(frame.get("height", stream.get("height", 0)))
+    groups = [group for group in payload.get("stream_groups", []) if group.get("type") == "Tile Grid" and group.get("components")]
+    group = max(groups, key=lambda value: (bool(value.get("disposition", {}).get("default")),
+                int(value["components"][0].get("width", 0)) * int(value["components"][0].get("height", 0)))) if groups else None
+    if group and stream.get("disposition", {}).get("default") and not group.get("disposition", {}).get("default"):
+        group = None
+    primary = group["components"][0] if group else {**stream, **frame}
+    width, height = int(primary.get("width", 0)), int(primary.get("height", 0))
     if not 0 < width <= 1_000_000 or not 0 < height <= 1_000_000:
         raise MetadataError("invalid_dimensions")
     tags = {}
-    for section in (payload.get("format", {}), stream, frame):
+    for section in (payload.get("format", {}), stream, frame, group or {}):
         for key, value in section.get("tags", {}).items():
             tags[key.rsplit("/", 1)[-1].lower()] = value
     rotation = 0
-    for section in (stream, frame):
+    for section in ((primary,) if group else (stream, frame)):
         for side in section.get("side_data_list", []):
             if "rotation" in side:
                 try:
@@ -120,9 +129,13 @@ def read_metadata(path, ffprobe, stop):
         str(ffprobe), "-v", "error", "-threads", "1", "-max_alloc", "134217728",
         "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-read_intervals", "%+#1",
         "-show_entries", "frame=width,height:frame_tags:frame_side_data=rotation:"
-        "stream=width,height:stream_tags:stream_side_data=rotation:format_tags",
+        "stream=width,height:stream_disposition=default:stream_tags:stream_side_data=rotation:format_tags",
         "-of", "json", str(path),
     ]
+    if path.suffix.lower() in HEIF_EXTENSIONS:
+        entry = command.index("-show_entries") + 1
+        command[entry] += ":stream_group=index,type:stream_group_disposition=default:stream_group_component=width,height:stream_group_side_data=rotation:subcomponent=:stream_group_stream="
+        command.insert(-1, "-show_stream_groups")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
     started = time.monotonic()
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

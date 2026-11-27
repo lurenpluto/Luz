@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 
 from album_catalog import AlbumCatalog
-from metadata import MetadataCancelled, MetadataError, fallback_metadata, read_metadata
+from metadata import HEIF_EXTENSIONS, MetadataCancelled, MetadataError, fallback_metadata, read_metadata
 
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tiff", ".tif", ".heic", ".heif", ".avif"}
@@ -137,6 +137,7 @@ class Library:
                            (uuid.uuid4().hex, "我的照片", str(photo_root), 1, time.time_ns()))
             db.execute("INSERT OR REPLACE INTO settings VALUES ('sources_initialized','1')")
             self._initialize_metadata(db)
+            self._repair_heif_metadata(db)
             db.execute("CREATE TABLE IF NOT EXISTS favorites (photo_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,created_at INTEGER NOT NULL)")
             db.execute("INSERT OR IGNORE INTO settings VALUES ('favorites_revision','0')")
             db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','4')")
@@ -164,6 +165,15 @@ class Library:
         db.execute("CREATE INDEX IF NOT EXISTS photos_metadata ON photos(source_id,metadata_state)")
         db.execute("""CREATE INDEX IF NOT EXISTS photos_pending ON photos(source_id,timeline_at DESC,id)
             WHERE metadata_state='pending'""")
+
+    def _repair_heif_metadata(self, db):
+        if db.execute("SELECT 1 FROM settings WHERE key='heif_metadata_version'").fetchone():
+            return
+        suffixes = tuple(HEIF_EXTENSIONS)
+        condition = "lower(substr(name,-5)) IN (?,?,?)"
+        db.execute("UPDATE sources SET revision=? WHERE id IN (SELECT source_id FROM photos WHERE " + condition + ")", (time.time_ns(), *suffixes))
+        db.execute("UPDATE photos SET width=NULL,height=NULL,rotation=NULL,metadata_state='pending',metadata_error='' WHERE " + condition, suffixes)
+        db.execute("INSERT INTO settings VALUES ('heif_metadata_version','1')")
 
     def _metadata_worker(self):
         while not self.stop.is_set():
@@ -659,7 +669,8 @@ class Library:
             raise SourceError("原图暂不可用，请检查来源目录或磁盘连接。", 503) from error
 
     def _cache_key(self, row, size, stat=None):
-        return hashlib.sha256(f"{row['id']}:{stat.st_size if stat else row['size']}:{stat.st_mtime_ns if stat else row['mtime']}:{size}:v1".encode()).hexdigest()
+        version = "heif-v2" if Path(row["name"]).suffix.lower() in HEIF_EXTENSIONS else "v1"
+        return hashlib.sha256(f"{row['id']}:{stat.st_size if stat else row['size']}:{stat.st_mtime_ns if stat else row['mtime']}:{size}:{version}".encode()).hexdigest()
 
     def preview(self, ident, large):
         row = self.photo_row(ident)
@@ -688,8 +699,14 @@ class Library:
             target.parent.mkdir(exist_ok=True)
             temporary = target.with_suffix(".tmp.jpg")
             try:
-                command = [str(self.ffmpeg), "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1", "-i", str(source),
-                           "-vf", f"scale={size}:{size}:force_original_aspect_ratio=decrease", "-frames:v", "1", "-q:v", "4",
+                scaling = ["-vf", f"scale={size}:{size}:force_original_aspect_ratio=decrease"]
+                if source.suffix.lower() in HEIF_EXTENSIONS:
+                    dimensions = read_metadata(source, self.ffprobe, self.stop)
+                    width, height = dimensions["width"], dimensions["height"]
+                    ratio = min(1, size / max(width, height))
+                    scaling = ["-s", f"{max(1, round(width * ratio))}x{max(1, round(height * ratio))}"]
+                command = [str(self.ffmpeg), "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1",
+                           "-filter_complex_threads", "1", "-i", str(source), *scaling, "-frames:v", "1", "-q:v", "4",
                            "-threads", "1", "-update", "1", "-y", str(temporary)]
                 result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=45,
                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
