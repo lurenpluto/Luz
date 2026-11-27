@@ -129,14 +129,14 @@ class Handler(BaseHTTPRequestHandler):
             if not target.path.startswith(BASE):
                 return self.response(404, {"error": "Not found"})
             path = target.path[len(BASE):]
-            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "timeline.js": "timeline.js", "style.css": "style.css", "icon.svg": "icon.svg"}
+            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "timeline.js": "timeline.js", "albums.js": "albums.js", "style.css": "style.css", "icon.svg": "icon.svg"}
             if path in static:
                 file = WEB / static[path]
                 content_type = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}[file.suffix]
                 return self.response(200, file.read_bytes(), content_type)
             if not self.authorized():
                 return self.login_required(host)
-            params = parse_qs(target.query)
+            params = parse_qs(target.query, keep_blank_values=True)
             value = lambda name, default="": params.get(name, [default])[0]
             library = self.server.library
             if path == "api/status":
@@ -144,12 +144,13 @@ class Handler(BaseHTTPRequestHandler):
             if path == "api/directories":
                 return self.response(200, library.directories(value("path"), max(0, int(value("offset", "0")))))
             if path == "api/albums":
-                return self.response(200, {"items": library.albums(value("parent")[:2048], value("source"))})
+                return self.response(200, library.album_view(value("source"), value("parent")[:2048] if "parent" in params else None,
+                    value("mode", "events"), value("q")[:200], max(0, min(int(value("offset", "0")), 10_000_000)), value("revision")))
             if path == "api/timeline":
-                return self.response(200, library.timeline(value("album")[:2048], value("q")[:200], value("source"), value("year")))
+                return self.response(200, library.timeline(value("album")[:2048], value("q")[:200], value("source"), value("year"), value("direct") == "1"))
             if path == "api/photos":
                 offset = max(0, min(int(value("offset", "0")), 10_000_000))
-                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source"), value("year"), value("month"), value("revision"), value("anchor")))
+                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source"), value("year"), value("month"), value("revision"), value("anchor"), value("direct") == "1"))
             match = re.fullmatch(r"(thumb|preview|original)/([0-9a-f]{32})", path)
             if match:
                 kind, ident = match.groups()

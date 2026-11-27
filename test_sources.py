@@ -100,12 +100,12 @@ class SourceTests(unittest.TestCase):
         bmp(child / "旅行.bmp")
         source_id = self.add(recursive=False)
         self.assertEqual(self.library.photos("", "", 0, "name", source_id)["total"], 1)
-        self.assertEqual(self.library.albums("", source_id), [])
+        self.assertEqual(self.library.album_view(source_id, "")["items"], [])
         second_child = self.other / "旅行"
         second_child.mkdir()
         bmp(second_child / "旅行.bmp")
         second = self.add(self.other, "其他")
-        folders = self.library.albums("")
+        folders = [card for card in self.library.album_view()["items"] if card["path"] == "旅行"]
         self.assertEqual(folders[0]["source_id"], second)
         self.assertEqual(folders[0]["source_name"], "其他")
         with self.assertRaises(SourceError):

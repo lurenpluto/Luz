@@ -151,3 +151,26 @@ test('a late paginated response cannot replace a newly opened timeline', async (
   assert.equal(run('state.total'), 0);
   assert.deepEqual(get('grid').children, ['timeline-marker']);
 });
+
+test('sorting root loose photos never overwrites the source total', async () => {
+  const {context, run, get} = app();
+  context.api = async () => ({items:[],total:2,next:null,revision:'1'});
+  get('sidebar-count').textContent = '100';
+  await run("state.ready=true; state.connected=true; state.sort='name'; state.source='one'; state.sources=[{id:'one',name:'来源',state:'ready',total:100}]; state.direct=true; state.albumRoute={photos:'direct'}; refreshPhotos()");
+  assert.equal(run('state.sources[0].total'),100);
+  assert.equal(get('sidebar-count').textContent,'100');
+  assert.equal(get('total').textContent,'2');
+});
+
+test('returning from settings retains photo filters and requests anchored refresh', () => {
+  const {context, run} = app(), calls = [];
+  context.window = {scrollY:0, scrollTo() {}};
+  context.document.body = {classList:{remove() {}}};
+  context.AlbumRoutes = {parse:() => ({source:'one',path:'trip',photos:'all'})};
+  context.refreshAlbums = async () => {};
+  context.refreshPhotos = async preserve => calls.push(preserve);
+  run("location.hash='#albums?source=one&path=trip&photos=all'; state.routeKey='#settings'; returnFromSettings=location.hash; state.ready=true; state.albumRoute={source:'one',path:'trip',photos:'all'}; state.query='猫'; state.sort='name'; photoTimeline={visibility(){}}; renderPage()");
+  assert.equal(run('state.query'),'猫');
+  assert.equal(run('state.sort'),'name');
+  assert.deepEqual(calls,[true]);
+});

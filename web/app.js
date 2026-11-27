@@ -1,8 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const service = '/photo-album/';
 function savedSource() { try { return localStorage.getItem('luz.source') || ''; } catch { return ''; } }
-const state = {source: savedSource(), sources: [], host: '', album: '', query: '', sort: 'timeline', offset: 0, next: null, total: 0, items: [], selected: 0, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
-let photoTimeline;
+const state = {source: savedSource(), sources: [], host: '', album: '', direct: false, albumRoute: null, routeKey: null, query: '', sort: 'timeline', offset: 0, next: null, total: 0, items: [], selected: 0, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
+let photoTimeline, albumBrowser;
 let activeImages = 0;
 const imageQueue = [];
 const observer = new IntersectionObserver((entries) => {
@@ -96,6 +96,7 @@ function clearSearch() {
   refreshPhotos();
 }
 function renderGalleryState() {
+  if (state.albumRoute && !state.albumRoute.photos) return;
   $('gallery-toolbar').hidden = !state.ready || !state.sources.length;
   $('pagination').hidden = photoTimeline?.active || !state.items.length;
   if (state.connectionError || state.photosError) {
@@ -203,10 +204,16 @@ function updateHeading() {
     parts.forEach((name, index) => $('breadcrumb').append(document.createTextNode(' / '), button(name, () => selectScope(state.source, parts.slice(0, index + 1).join('/')))));
   }
   const count = source ? source.total : state.sources.reduce((total, item) => total + item.total, 0);
-  $('total').textContent = count.toLocaleString();
+  $('total').textContent = (state.albumRoute?.photos ? state.total : count).toLocaleString();
   $('sidebar-count').textContent = count.toLocaleString();
-  $('all').classList.toggle('selected', !state.album && location.hash !== '#settings');
+  $('all').classList.toggle('selected', !state.albumRoute && location.hash !== '#settings');
   $('source').textContent = source ? '照片来源：' + source.root + ' · 原文件只读' : '原照片保留原位 · 索引每 30 分钟自动检查更新';
+  if (state.albumRoute?.photos) {
+    const route = state.albumRoute;
+    $('breadcrumb').replaceChildren(button('相册', () => { location.hash = AlbumRoutes.url({source: route.source, mode: route.mode}); }));
+    const parts = route.path ? route.path.split('/') : [];
+    for (let i = 0; i <= parts.length; i++) $('breadcrumb').append(document.createTextNode(' / '), button(i ? parts[i - 1] : source?.name || '照片来源', () => { location.hash = AlbumRoutes.url({source: route.source, path: parts.slice(0, i).join('/'), mode: route.mode}); }));
+  }
   renderSourceNotice();
 }
 async function selectScope(source = '', album = '') {
@@ -220,40 +227,25 @@ async function selectScope(source = '', album = '') {
   $('grid').replaceChildren();
   if ($('viewer').open) $('viewer').close();
   document.body.classList.remove('menu-open');
-  if (location.hash === '#settings') location.hash = '';
+  state.direct = false;
+  if (location.hash) { location.hash = ''; return; }
   updateHeading();
   await Promise.all([refreshAlbums(), refreshPhotos()]);
 }
-let albumRequest = 0;
-async function refreshAlbums() {
-  const request = ++albumRequest;
-  const source = state.source, album = state.album;
-  try {
-    const top = await api('albums?' + new URLSearchParams({source}));
-    const children = album ? await api('albums?' + new URLSearchParams({source, parent: album})) : {items: []};
-    if (request !== albumRequest || source !== state.source || album !== state.album) return;
-    $('albums').replaceChildren();
-    for (const group of source ? [currentSource()].filter(Boolean) : state.sources) {
-      if (!source) $('albums').append(element('div', group.name, 'album-source'));
-      const entries = top.items.filter((item) => item.source_id === group.id);
-      if (!entries.length) $('albums').append(button('查看照片', () => selectScope(group.id)));
-      for (const item of entries) {
-        const node = button(item.name, () => selectScope(item.source_id, item.path));
-        node.classList.toggle('selected', item.source_id === source && item.path === album);
-        $('albums').append(node);
-      }
-    }
-    $('subalbums').replaceChildren();
-    for (const item of children.items) $('subalbums').append(button('▱ ' + item.name, () => selectScope(item.source_id, item.path)));
-  } catch (error) { message(error.message, error.login); }
+async function refreshAlbums(force = false) {
+  $('albums').replaceChildren();
+  for (const source of state.sources) $('albums').append(button(source.name, () => { location.hash = AlbumRoutes.url({source: source.id}); }));
+  $('subalbums').replaceChildren();
+  if (state.albumRoute && !state.albumRoute.photos && location.hash !== '#settings') await albumBrowser.load(state.albumRoute, force);
 }
 async function refreshPhotos(preserve = false) {
+  if ((state.albumRoute && !state.albumRoute.photos) || location.hash === '#settings') return;
   if (photoTimeline && state.sort === 'timeline') {
     state.request++; observer.disconnect(); imageQueue.length = 0;
     state.photosError = null;
     state.loadingPhotos = true;
     renderGalleryState();
-    await photoTimeline.start({source: state.source, album: state.album, q: state.query}, preserve);
+    await photoTimeline.start({source: state.source, album: state.album, q: state.query, direct: state.direct ? '1' : '0'}, preserve);
     return;
   }
   photoTimeline?.stop();
@@ -262,7 +254,7 @@ async function refreshPhotos(preserve = false) {
   $('grid').setAttribute('aria-busy', 'true');
   state.loadingPhotos = true;
   renderGalleryState();
-  const params = new URLSearchParams({source: state.source, album: state.album, q: state.query, sort: state.sort, offset: String(state.offset)});
+  const params = new URLSearchParams({source: state.source, album: state.album, q: state.query, sort: state.sort, direct: state.direct ? '1' : '0', offset: String(state.offset)});
   if (state.offset && state.photoRevision && state.sort.startsWith('timeline')) params.set('revision', state.photoRevision);
   try {
     const result = await api('photos?' + params);
@@ -275,8 +267,9 @@ async function refreshPhotos(preserve = false) {
     state.photoRevision = result.revision;
     state.items = result.items;
     state.total = result.total;
+    if (state.albumRoute?.photos) $('total').textContent = result.total.toLocaleString();
     state.next = result.next;
-    if (!state.query && !state.album) {
+    if (!state.query && !state.album && !state.direct) {
       const selected = currentSource();
       if (selected) selected.total = result.total;
       $('total').textContent = result.total.toLocaleString();
@@ -396,17 +389,25 @@ function refreshStatus(force = false) {
       const removedSource = state.sources.some(source => !status.sources.some(current => current.id === source.id));
       state.sources = status.sources;
       state.host = status.host;
-      if (state.source && !currentSource()) { state.source = ''; state.album = ''; state.offset = 0; rememberSource(); }
+      if (state.source && !currentSource()) {
+        state.source = ''; state.album = ''; state.direct = false; state.offset = 0; rememberSource();
+        if (state.albumRoute) {
+          state.albumRoute = AlbumRoutes.parse(AlbumRoutes.url({mode: state.albumRoute.mode}));
+          if (location.hash === '#settings') returnFromSettings = AlbumRoutes.url(state.albumRoute);
+          else location.hash = AlbumRoutes.url(state.albumRoute);
+        }
+      }
       if ($('viewer').open && !state.sources.some((source) => source.id === state.items[state.selected]?.source_id)) $('viewer').close();
       renderSources();
       updateHeading();
       $('settings-error').hidden = true;
       if (force || changed || first || state.galleryDirty) {
         if ($('viewer').open) state.galleryDirty = true;
+        else if (state.albumRoute && !state.albumRoute.photos && !force && !first && !removedSource && albumBrowser?.result) { state.galleryDirty = false; albumBrowser.changed(); }
         else if (photoTimeline?.active && !force && !first && !removedSource && state.total && (!state.source || currentSource())) {
           state.galleryDirty = false;
           photoTimeline.changed();
-        } else { state.galleryDirty = false; await Promise.all([refreshAlbums(), refreshPhotos(force)]); }
+        } else { state.galleryDirty = false; await Promise.all([refreshAlbums(force), refreshPhotos(force)]); }
       }
       renderGalleryState();
       state.revision = status.revision;
@@ -414,6 +415,7 @@ function refreshStatus(force = false) {
     } catch (error) {
       state.connected = false;
       state.connectionError = error;
+      if (state.albumRoute && !state.albumRoute.photos && location.hash !== '#settings') albumBrowser.showError(error, state.albumRoute, () => refreshStatus(true));
       for (const id of ['add-source', 'add-first-source', 'source-select']) $(id).disabled = true;
       $('settings-loading').hidden = true;
       $('connection').textContent = error.login ? '需要登录' : '连接暂不可用';
@@ -433,19 +435,39 @@ function settingsError(error) {
     $('settings-error').append(link);
   } else $('settings-error').append(button('重试', () => refreshStatus(true)));
 }
-let galleryScroll = 0;
+let galleryScroll = 0, returnFromSettings = '';
 function openSettings() { location.hash = 'settings'; }
 function renderPage() {
-  const settings = location.hash === '#settings';
-  if (settings && !$('gallery-page').hidden) galleryScroll = window.scrollY;
-  $('gallery-page').hidden = settings;
+  const settings = location.hash === '#settings', route = AlbumRoutes.parse(location.hash);
+  const changed = state.routeKey !== location.hash;
+  const restoring = !settings && state.routeKey === '#settings' && location.hash === returnFromSettings;
+  if (settings && state.routeKey !== '#settings') { galleryScroll = window.scrollY; returnFromSettings = state.routeKey || ''; albumBrowser?.leave(); }
+  if (!settings) {
+    if (changed && $('viewer').open) $('viewer').close();
+    if (changed && state.albumRoute && !state.albumRoute.photos && (!route || route.photos)) albumBrowser?.leave();
+    const previous = state.albumRoute;
+    state.albumRoute = route;
+    if (route) { state.source = route.source; state.album = route.photos ? route.path || '' : ''; state.direct = route.photos === 'direct'; rememberSource(); $('source-select').value = state.source; }
+    else if (previous) { state.album = ''; state.direct = false; }
+    if (changed && !restoring && (previous?.photos || route?.photos)) { state.query = $('search').value = ''; state.sort = $('sort').value = 'timeline'; state.offset = 0; state.items = []; state.total = 0; }
+  }
+  const photos = !settings && (!route || !!route.photos);
+  $('gallery-page').hidden = !photos;
+  $('album-page').hidden = settings || !route || !!route.photos;
   $('settings-page').hidden = !settings;
+  $('back-gallery').textContent = returnFromSettings.startsWith('#albums') ? '返回相册' : '返回照片';
+  $('back-album').hidden = !route?.photos;
   $('settings-button').setAttribute('aria-pressed', String(settings));
+  $('albums-nav').classList.toggle('selected', !!route);
+  for (const [id, selected] of [['mobile-photos', photos && !route], ['mobile-albums', !!route], ['mobile-settings', settings]]) $(id).classList.toggle('selected', selected);
   document.body.classList.remove('menu-open');
-  window.scrollTo({top: settings ? 0 : galleryScroll});
-  updateHeading();
-  renderGalleryState();
-  photoTimeline?.visibility(!settings);
+  if (settings) window.scrollTo({top: 0});
+  else if (state.routeKey === '#settings') window.scrollTo({top: galleryScroll});
+  if (!photos && !settings) { state.request++; observer.disconnect(); imageQueue.length = 0; photoTimeline?.stop(); }
+  photoTimeline?.visibility(photos);
+  state.routeKey = location.hash;
+  updateHeading(); renderGalleryState();
+  if (changed && state.ready && !settings) Promise.all([refreshAlbums(), refreshPhotos(restoring)]);
 }
 function openSource(source) {
   if (!state.connected || state.sourceBusy) return;
@@ -541,6 +563,7 @@ function showPhoto(index) {
 }
 
 async function stepPhoto(direction) {
+  if (albumBrowser?.viewer) return albumBrowser.step(direction);
   if (photoTimeline?.active) return photoTimeline.step(direction);
   const index = state.selected + direction;
   if (index >= 0 && index < state.items.length) return showPhoto(index);
@@ -560,11 +583,16 @@ $('all').onclick = () => selectScope(state.source);
 $('brand').onclick = (event) => { event.preventDefault(); selectScope(); };
 $('source-select').onchange = () => {
   if ($('source-select').value === '__settings') { $('source-select').value = state.source; openSettings(); }
+  else if (state.albumRoute && location.hash !== '#settings') location.hash = AlbumRoutes.url({source: $('source-select').value, mode: state.albumRoute.mode});
   else selectScope($('source-select').value);
 };
 $('settings-button').onclick = openSettings;
 $('connection').onclick = openSettings;
-$('back-gallery').onclick = () => { location.hash = ''; };
+$('back-gallery').onclick = () => { location.hash = returnFromSettings; };
+$('albums-nav').onclick = $('mobile-albums').onclick = () => { location.hash = AlbumRoutes.url({source: state.source}); };
+$('mobile-photos').onclick = () => selectScope(state.source);
+$('mobile-settings').onclick = openSettings;
+$('back-album').onclick = () => { location.hash = albumBrowser.returnRoute || AlbumRoutes.url({source: state.source}); };
 window.addEventListener('hashchange', renderPage);
 for (const id of ['add-source', 'add-first-source']) $(id).onclick = () => openSource();
 function suggestSourceName() {
@@ -654,7 +682,7 @@ $('search').oninput = () => { clearTimeout(debounce); debounce = setTimeout(() =
 $('previous').onclick = () => { state.offset = Math.max(0, state.offset - 60); refreshPhotos(); window.scrollTo({top: 0}); };
 $('next').onclick = () => { if (state.next !== null) { state.offset = state.next; refreshPhotos(); window.scrollTo({top: 0}); } };
 $('close').onclick = () => $('viewer').close();
-$('viewer').addEventListener('close', () => { photoTimeline?.closeViewer(); if (state.galleryDirty) refreshStatus(); });
+$('viewer').addEventListener('close', () => { albumBrowser?.closeViewer(); photoTimeline?.closeViewer(); if (state.galleryDirty) refreshStatus(); });
 $('photo-prev').onclick = () => stepPhoto(-1);
 $('photo-next').onclick = () => stepPhoto(1);
 document.addEventListener('keydown', (event) => { if ($('viewer').open && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); stepPhoto(event.key === 'ArrowLeft' ? -1 : 1); } });
@@ -666,6 +694,7 @@ photoTimeline = new LuzTimeline({
   onResult(result) {
     state.items = result.items;
     state.total = result.total;
+    if (state.albumRoute?.photos) $('total').textContent = result.total.toLocaleString();
     state.loadingPhotos = false;
     state.photosError = null;
     $('summary').textContent = (state.query ? '找到 ' : '共 ') + result.total.toLocaleString() + ' 张照片 · 按日期从新到旧';
@@ -675,6 +704,13 @@ photoTimeline = new LuzTimeline({
   onOpen(item, position, total) {
     state.items = [item]; state.offset = position; state.total = total; state.next = position + 1 < total ? position + 1 : null;
     showPhoto(0);
+  },
+});
+albumBrowser = new LuzAlbums({
+  api, observe: image => observer.observe(image), clearImages() { observer.disconnect(); imageQueue.length = 0; },
+  onOpen(result, index) { state.items = result.items; state.offset = result.offset; state.total = result.total; state.next = result.next; showPhoto(index); },
+  onError(error) {
+    if (error.login) { const link = element('a', '登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target = '_top'; $('album-message').append(link); }
   },
 });
 renderPage();

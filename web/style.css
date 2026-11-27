@@ -207,3 +207,65 @@ body.has-timeline main{padding-right:130px}
 #month-options .current{border-color:#849e73;background:#e8f0e1}
 @media(max-width:1100px){body.has-timeline main{padding-right:108px}#timeline-rail{right:10px}.month-jump{right:10px}}
 @media(max-width:720px){body.has-timeline main{padding:0 12px 80px}.has-timeline header{margin:0 4px}.has-timeline .intro{padding:23px 4px 19px}.has-timeline h1{font-size:1.4rem}.has-timeline .toolbar{margin-bottom:10px}.has-timeline .sort select{max-width:125px}.has-timeline .search{min-width:0}.timeline-day{font-size:.8125rem}#timeline-rail{display:none}.month-jump{top:auto;bottom:22px;right:16px;background:#fffef7ed;backdrop-filter:blur(12px);box-shadow:0 3px 15px #314f3020;min-height:44px;padding:0 16px}.timeline-update{font-size:.75rem;gap:8px;padding:9px;top:5px}.timeline-update button{font-size:.75rem;padding:8px;flex-shrink:0}.month-dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:82dvh;padding:23px 20px max(26px,env(safe-area-inset-bottom))}}
+
+.nav-albums{display:flex;align-items:center;gap:10px;width:100%;padding:13px 15px;border:0;background:transparent;text-align:left;font-size:.9rem;border-radius:9px;margin-top:6px}
+.nav-albums.selected{background:#eaf0f2;color:#25424b;font-weight:600}
+#album-page{padding:30px 0 35px}
+.album-page-title{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:25px}
+.album-page-title>div:first-child{min-width:0}.album-page-title h1{margin-bottom:10px;overflow-wrap:anywhere}
+.album-page-title p{font-size:.85rem;color:var(--muted);line-height:1.8;margin:0}
+.album-modes{display:flex;padding:4px;border:1px solid #e2e8df;background:#f6f8f3;border-radius:10px;flex-shrink:0}
+.album-modes button{padding:8px 13px;border:0;background:transparent;border-radius:7px;font-size:.8rem;color:#829076}
+.album-modes button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #293a3912;color:#37563c}
+.album-toolbar{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:28px}
+#collection-actions button{white-space:nowrap;font-size:.8rem;min-height:42px}
+.album-grid{display:grid;align-items:start;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 25px}
+.album-card{padding:0;border:0;background:transparent;text-align:left;min-width:0;border-radius:12px}
+.album-card:hover{background:transparent}
+.album-cover{position:relative;display:grid;aspect-ratio:1;border-radius:12px;overflow:hidden;background:#ecf0e8;grid-template-columns:1fr}
+.album-cover>img{width:100%;height:100%;min-height:0;object-fit:cover;opacity:0;transition:opacity .2s,filter .2s;grid-area:1/1}
+.album-cover>img.loaded{opacity:1}
+.album-card:hover img{filter:brightness(.94)}
+.album-mosaic{grid-template-columns:1.5fr 1fr;grid-template-rows:1fr 1fr;gap:3px}
+.album-mosaic>img{grid-area:auto}
+.album-mosaic>img:first-of-type{grid-row:1/3}
+.album-mosaic>img:nth-of-type(2):last-of-type{grid-row:1/3}
+.album-cover-placeholder,.album-direct-photo>span{position:absolute;inset:0;display:grid;place-items:center;padding:12px;font-size:.75rem;color:#819177;text-align:center}
+.album-badge{position:absolute;left:11px;bottom:11px;background:#fffef5e8;backdrop-filter:blur(8px);border-radius:6px;padding:6px 9px;color:#4b5c41;font-size:.75rem;font-weight:500}
+.album-card h2{font-size:.95rem;font-weight:550;line-height:1.6;margin:12px 0 5px;overflow-wrap:anywhere}
+.album-card p{color:#6e7f66;font-size:.8rem;margin:0;line-height:1.7}
+.album-card small{display:block;color:#97a08d;font-size:.7rem;margin-top:5px;line-height:1.7;overflow-wrap:anywhere}
+#album-message{padding:45px 22px;text-align:center;border:1px dashed #d9e2d2;border-radius:15px;background:#f8faf5;color:#77866d;line-height:1.8;margin:20px 0}
+#album-message h2{font-size:1.2rem;font-weight:550;color:#435c3d}
+#album-message p{font-size:.875rem}
+#album-update{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff8e8;border:1px solid #e9dcb9;border-radius:9px;padding:10px 15px;margin-bottom:20px;font-size:.8rem;color:#887346}
+#album-update button{min-height:40px;font-size:.8rem}
+#album-direct{margin-top:36px;border-top:1px solid var(--line);padding-top:25px}
+.album-direct-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:17px}
+.album-direct-heading h2{font-size:.95rem;font-weight:550;margin:0}
+#album-direct-actions button{font-size:.75rem}
+.album-direct-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.album-direct-photo{position:relative;padding:0;border:0;border-radius:6px;overflow:hidden;aspect-ratio:1;background:#edf1e8}
+.album-direct-photo img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .2s}
+.album-direct-photo img.loaded{opacity:1}
+#back-album{margin-bottom:0}
+#mobile-nav{display:none}
+@media(min-width:1550px){.album-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1100px){.album-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 22px}}
+@media(max-width:720px){
+ main,body.has-timeline main{padding-bottom:110px}
+ #album-page{padding-top:24px}
+ #album-page[data-detail=true] .album-page-title{flex-wrap:wrap}#album-page[data-detail=true] .album-page-title>div:first-child{flex-basis:100%}
+ .album-page-title{gap:12px;margin-bottom:21px}.album-page-title h1{font-size:1.45rem}.album-page-title p{font-size:.75rem}
+ .album-modes button{font-size:.75rem;padding:8px 9px}.album-modes{padding:3px}
+ .album-toolbar{flex-wrap:wrap;margin-bottom:23px;gap:12px}.album-toolbar .search{flex-basis:100%;max-width:none}
+ #collection-actions{width:100%}#collection-actions:empty{display:none}#collection-actions button{width:100%}
+ .album-grid{gap:25px 14px}.album-cover{border-radius:9px}.album-card h2{font-size:.85rem;margin-top:10px}.album-card p{font-size:.7rem}.album-card small{font-size:.65rem}
+ .album-badge{left:7px;bottom:7px;padding:5px 6px;font-size:.65rem}.album-mosaic{gap:2px}
+ .album-direct-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.album-direct-heading{flex-wrap:wrap}
+ #mobile-nav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:10;height:calc(66px + env(safe-area-inset-bottom));padding:7px 20px max(8px,env(safe-area-inset-bottom));background:#fffef9ee;backdrop-filter:blur(15px);border-top:1px solid #e4eadf;justify-content:space-evenly;gap:20px}
+ #mobile-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:74px;padding:4px;border:0;border-radius:12px;background:transparent;font-size:.7rem;color:#96a18a}
+ #mobile-nav b{font-size:1.1rem;font-weight:400}#mobile-nav button.selected{background:#edf3e7;color:#365c39}
+ .month-jump{bottom:calc(82px + env(safe-area-inset-bottom))}
+ .form-dialog{z-index:20}
+}

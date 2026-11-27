@@ -93,7 +93,7 @@ class AlbumTests(unittest.TestCase):
 
     def test_index_pagination_search_and_unicode(self):
         self.assertEqual(self.library.status()["total"], 2)
-        self.assertEqual(self.library.albums("")[0]["name"], "旅行")
+        self.assertIn("旅行", [card["name"] for card in self.library.album_view()["items"]])
         self.assertEqual(self.library.photos("旅行", "", 0, "name", self.source_id)["total"], 1)
         self.assertEqual(self.library.photos("", "%", 0, "name")["total"], 0)
         self.assertEqual(self.library.photos("", "北京", 0, "name")["total"], 1)

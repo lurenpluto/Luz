@@ -4,14 +4,15 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#20343b"><meta name="description" content="Luz · 记忆拾光，把光装进相框，珍藏自己的照片与回忆。">
 <title>Luz · 记忆拾光</title>
-<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.2.0-timeline1">
+<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.2.0-albums1">
 </head>
 <body>
 <aside id="sidebar">
   <a id="brand" class="brand" href="./" aria-label="Luz · 记忆拾光，返回全部照片"><img src="icon.svg?v=0.1.4" alt="" width="44" height="44"><span>Luz<small>记忆拾光</small></span></a>
   <button id="all" class="nav-all selected"><span>▦</span> 照片 <span id="sidebar-count" class="count">—</span></button>
-  <div class="sidebar-label">按文件夹浏览</div>
-  <nav id="albums" aria-label="相册文件夹"></nav>
+  <button id="albums-nav" class="nav-albums"><span>▱</span> 相册</button>
+  <div class="sidebar-label">照片来源</div>
+  <nav id="albums" aria-label="照片来源"></nav>
   <div class="sidebar-footer"><span class="read-only">只读相册</span><p>照片留在原来的位置<br>浏览不会修改原文件</p></div>
 </aside>
 <main>
@@ -21,6 +22,7 @@
     <div class="header-right"><button id="connection" class="connection" title="管理照片来源">连接相册中</button><button id="refresh" class="icon-button" aria-label="刷新页面">↻</button><button id="settings-button" class="settings-button" aria-label="设置" aria-pressed="false">⚙ <span>设置</span></button></div>
   </header>
   <div id="gallery-page">
+    <button id="back-album" class="back-button" hidden>‹ 返回相册</button>
     <section class="intro"><div><div id="breadcrumb" class="breadcrumb"></div><h1 id="heading">那些值得留住的时光</h1><p id="summary">正在连接你的照片库…</p></div><div class="library-total"><strong id="total">—</strong><span>张照片</span></div></section>
     <section id="source-notice" class="source-notice" aria-label="照片来源状态" hidden></section>
     <section id="gallery-toolbar" class="toolbar" aria-label="浏览选项" hidden><label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索照片名或文件夹" aria-label="搜索照片名或文件夹" maxlength="200"></label><label class="sort">排序<select id="sort" aria-label="照片排序"><option value="timeline">时间轴：新到旧</option><option value="name">按名称</option><option value="timeline_oldest">照片时间：旧到新</option><option value="newest">修改时间：新到旧</option><option value="oldest">修改时间：旧到新</option></select></label></section>
@@ -33,6 +35,16 @@
     <footer id="pagination" class="pagination" hidden><span id="page-info"></span><div><button id="previous" disabled>上一页</button><button id="next" disabled>下一页</button></div></footer>
     <div id="source" class="source"></div>
   </div>
+  <section id="album-page" hidden aria-labelledby="album-heading">
+    <div id="album-breadcrumb" class="breadcrumb"></div>
+    <div class="album-page-title"><div><h1 id="album-heading">相册</h1><p id="album-summary">正在整理这些回忆…</p></div><div class="album-modes" role="group" aria-label="相册展示方式"><button id="albums-events" aria-pressed="true">按活动</button><button id="albums-years" aria-pressed="false">按年份</button></div></div>
+    <div class="album-toolbar"><label class="search"><span>⌕</span><input id="album-search" type="search" placeholder="搜索相册或合集" aria-label="搜索相册或合集" maxlength="200"></label><div id="collection-actions"></div></div>
+    <div id="album-update" role="status" hidden><span>相册内容已更新</span><button id="album-reload">刷新相册</button></div>
+    <div id="album-message" role="status"></div>
+    <section id="album-grid" class="album-grid" aria-label="相册与合集"></section>
+    <footer id="album-pagination" class="pagination" hidden><span id="album-page-info"></span><div><button id="album-previous">上一页相册</button><button id="album-next">下一页相册</button></div></footer>
+    <section id="album-direct" hidden aria-labelledby="album-direct-title"><div class="album-direct-heading"><h2 id="album-direct-title">本目录照片</h2><div id="album-direct-actions"></div></div><div id="album-direct-grid" class="album-direct-grid"></div></section>
+  </section>
   <section id="settings-page" hidden aria-labelledby="settings-title">
     <button id="back-gallery" class="back-button">返回照片</button>
     <div class="settings-intro"><div><p class="eyebrow">LUZ / 设置</p><h1 id="settings-title">照片来源</h1><p id="settings-host" class="muted">管理运行 Luz 的电脑上的照片目录。</p></div><button id="add-source" class="primary" disabled>＋ 添加来源</button></div>
@@ -46,6 +58,7 @@
     <p class="settings-footnote">移除来源只会移除 Luz 中的关联、索引和预览缓存，原照片始终留在你的磁盘上。</p>
   </section>
 </main>
+<nav id="mobile-nav" aria-label="主要导航"><button id="mobile-photos"><b>▦</b>照片</button><button id="mobile-albums"><b>▱</b>相册</button><button id="mobile-settings"><b>⚙</b>设置</button></nav>
 <dialog id="source-dialog" class="form-dialog" aria-labelledby="source-dialog-title">
   <form id="source-form"><fieldset id="source-fields">
     <p class="eyebrow">LUZ / 照片来源</p><h2 id="source-dialog-title">添加照片来源</h2><p id="source-host" class="muted"></p>
@@ -72,6 +85,7 @@
 <dialog id="month-dialog" class="form-dialog month-dialog" aria-labelledby="month-title"><div class="month-dialog-heading"><h2 id="month-title">跳转到一段时光</h2><button id="close-month" class="icon-button" aria-label="关闭年月选择">✕</button></div><p class="muted">只显示当前来源与搜索范围内的月份</p><div id="month-options"></div></dialog>
 <dialog id="viewer" aria-label="查看照片"><div class="viewer-header"><div><strong id="photo-name"></strong><span id="photo-detail"></span></div><div class="viewer-actions"><a id="original" target="_blank" rel="noopener">打开原图</a><button id="close" class="icon-button" aria-label="关闭照片">✕</button></div></div><div class="viewer-stage"><button id="photo-prev" class="viewer-nav" aria-label="上一张照片">‹</button><div id="photo-container"><p id="photo-loading">正在读取照片…</p><img id="photo" alt=""></div><button id="photo-next" class="viewer-nav" aria-label="下一张照片">›</button></div><div id="photo-position" class="viewer-position"></div></dialog>
 <script src="timeline.js?v=0.2.0-timeline1"></script>
-<script src="app.js?v=0.2.0-timeline1"></script>
+<script src="albums.js?v=0.2.0-albums1"></script>
+<script src="app.js?v=0.2.0-albums1"></script>
 </body>
 </html>

@@ -112,3 +112,12 @@ warning: failed to release PIKG staging lease: RPC call error: Failed due to rea
 50 项 Python、32 项 Node 测试通过，无跳过；包含真实 FFmpeg/FFprobe 和网关回归。浏览器用十万条合成 SQLite 记录及公开示例图验证桌面、390px 和 320px 布局、跨年定位、搜索、连续加载、返回和更新定位。数据缓存最多 720 条，测试中照片卡片峰值 120，单次绘制逻辑最高约 14 ms，未记录到超过 50 ms 的长任务。详细测量范围与复现命令见 `docs/photo-timeline.md`。
 
 未安装或重启真实 Luz/BuckyOS；未读取私人图库。实体手机、真实公网网络、冷预览批量生成及 HEIC/HEIF/AVIF 大图库吞吐尚未验证。本轮未修改 BuckyOS CLI/API、共享类型或系统分发 skill，系统手册无需更新；本仓库 README、AGENTS、接口文档和安装清单同步维护。
+
+
+## 2026-11-27：相册、合集与年份目录
+
+时间轴已提交为 `0395ee1`。第四步将目录索引接为相册卡片页，默认展开年份，保留事件合集与本目录散片；支持封面、活动/年份视图、相册搜索、合集全部照片、面包屑和返回位置。相册 API 改为分页与层级响应，照片/年月 API 增加 direct 精确目录筛选；新增目录封面索引，schema 仍为 3。native 与试验包的复制清单已加入 `album_catalog.py`、`albums.js`。
+
+62 项 Python、42 项 Node 回归通过，无跳过；桌面与 390px/320px 浏览器检查完成。十万条合成照片形成 5,406 个相册，首次聚合约 520 ms，缓存分页约 21 ms，接口每页 60 个卡片。复现与测试边界见 `docs/albums.md`。
+
+未更新运行中的 Luz 或 BuckyOS，没有读取或修改私人图库，没有新第三方依赖。仅原有本地 API 扩展，未修改 BuckyOS 协议、CLI 或共享类型，系统分发 skills 不受影响；README、AGENTS 和相关接口文档已同步。真实设备、公网 SSO 和原图库冷预览仍未验证。

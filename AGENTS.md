@@ -5,6 +5,7 @@
 - 来源、索引、扫描与缓存逻辑在 `library.py`，日期规则和 FFprobe 探测在 `metadata.py`，HTTP/鉴权在 `server.py`；旧单来源 SQLite 首次启动时自动备份并迁移，保留照片 ID。移除最后一个来源后不得根据旧启动参数自动重新添加。
 - 时间与尺寸索引为 schema 3；现有 v2 索引迁移前备份，保留照片 ID。文件发现与单工作线程元数据处理分开，HTTP 查询不得同步读取 EXIF；队列状态持久化，原图只读。字段和年月查询约定见 `docs/metadata-index.md`。
 - 照片时间轴在 `web/timeline.js`，默认从新到旧；最多保留 12 页数据、6 个页面块，图片并发为 4。索引 revision 改变时不得拼接新旧分页，更新后按照片 ID 定位。接口和性能复现见 `docs/photo-timeline.md`。
+- 相册目录层级在 `album_catalog.py`，页面在 `web/albums.js`；只读现有索引，默认折叠明确年份目录，保留事件合集与根目录/年份散片。分页按 revision 固定，照片 direct 筛选必须包含 source；约定与复现见 `docs/albums.md`。
 - Web 源码在 `web/`，Python 后台与 Windows 启动/安装脚本在根目录，AppDoc/PIKG 输入在 `dapp_meta/`。保持脚本相对路径可独立工作。
 - `dapp_meta/app.json` 是应用身份与发行版本的依据。发布时同步 `pyproject.toml` 与 `dapp_meta/pikg.json`；资源查询参数仅在对应资源变化时更新。Git 仓库名 Luz 不改变现有 `photo-album` 包名、DID 或路由。
 - Python 3.12+，仅标准库；前端无包依赖。新增依赖先确认。GitHub Git 源码依赖显式指定 `main` 分支。
@@ -17,10 +18,11 @@
 在仓库根目录执行：
 
 ```powershell
-python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline
+python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums
 node --check web/app.js
 node --check web/timeline.js
-node --test test_session.mjs test_source_ui.mjs test_timeline.mjs
+node --check web/albums.js
+node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs
 buckyos pikg build ./dapp_meta
 buckyos pikg pack ./dapp_dist
 ```

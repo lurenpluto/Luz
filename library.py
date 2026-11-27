@@ -12,6 +12,7 @@ import time
 import uuid
 from pathlib import Path
 
+from album_catalog import AlbumCatalog
 from metadata import MetadataCancelled, MetadataError, fallback_metadata, read_metadata
 
 
@@ -43,6 +44,8 @@ class Library:
         self.cache_bytes = cache_bytes
         self.lock = threading.RLock()
         self.cache_lock = threading.RLock()
+        self.album_lock = threading.Lock()
+        self.album_snapshot = None
         self.thumb_slots = threading.BoundedSemaphore(2)
         self.scan_slots = threading.BoundedSemaphore(2)
         self.image_locks = [threading.Lock() for _ in range(64)]
@@ -150,6 +153,7 @@ class Library:
             WHERE timeline_at=''""")
         db.execute("CREATE INDEX IF NOT EXISTS photos_timeline ON photos(timeline_at DESC,id DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS photos_source_timeline ON photos(source_id,timeline_at DESC,id DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS photos_folder_timeline ON photos(source_id,folder,timeline_at DESC,id DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS photos_metadata ON photos(source_id,metadata_state)")
         db.execute("""CREATE INDEX IF NOT EXISTS photos_pending ON photos(source_id,timeline_at DESC,id)
             WHERE metadata_state='pending'""")
@@ -467,28 +471,41 @@ class Library:
                 "indexing": any(s["metadata_pending"] and s["state"] != "offline" for s in selected),
                 "read_only": True, "revision": ":".join(f"{s['id']}:{s['revision']}" for s in selected)}
 
-    def albums(self, parent, source_id=""):
-        if source_id:
-            self.source(source_id)
-        if parent and not source_id:
+    def album_view(self, source_id="", parent=None, mode="events", query="", offset=0, revision=""):
+        if mode not in ("events", "years"):
+            raise SourceError("相册展示方式无效。")
+        if parent is not None and not source_id:
             raise SourceError("请先选择照片来源。")
-        with self.db() as db:
-            return [dict(row) for row in db.execute("""SELECT f.path,f.name,f.source_id,s.name AS source_name
-                FROM folders f JOIN sources s ON s.id=f.source_id
-                WHERE parent=? AND (?='' OR source_id=?) ORDER BY s.rowid,f.name COLLATE NOCASE LIMIT 2000""",
-                                                   (parent, source_id, source_id))]
+        with self.album_lock:
+            with self.db() as db:
+                db.execute("BEGIN")
+                current = self._revision(db, "")
+                if not self.album_snapshot or self.album_snapshot.revision != current:
+                    self.album_snapshot = AlbumCatalog(db, current)
+            catalog = self.album_snapshot
+        if source_id and source_id not in catalog.sources:
+            raise SourceError("该照片来源已被移除。", 404)
+        if parent is not None and (source_id, parent) not in catalog.nodes:
+            raise SourceError("这个相册已移除或尚未被发现。", 404)
+        if revision and revision != catalog.revision:
+            raise SourceError("相册索引已更新，请刷新相册列表。", 409)
+        return catalog.listing(source_id, parent, mode, query, offset)
 
-    def _photo_filter(self, album, query, source_id, year="", month=""):
+    def _photo_filter(self, album, query, source_id, year="", month="", direct=False):
         where, args = [], []
         if source_id:
             self.source(source_id)
             where.append("p.source_id=?")
             args.append(source_id)
-        if album:
+        if album or direct:
             if not source_id:
                 raise SourceError("请先选择照片来源。")
-            where.append("(p.folder=? OR substr(p.folder,1,?)=?)")
-            args.extend((album, len(album) + 1, album + "/"))
+            if direct:
+                where.append("p.folder=?")
+                args.append(album)
+            else:
+                where.append("(p.folder=? OR substr(p.folder,1,?)=?)")
+                args.extend((album, len(album) + 1, album + "/"))
         if query:
             where.append("p.path LIKE ? ESCAPE '\\'")
             args.append("%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
@@ -507,8 +524,8 @@ class Library:
         rows = db.execute("SELECT id,revision FROM sources WHERE (?='' OR id=?) ORDER BY rowid", (source_id, source_id))
         return ":".join(f"{row['id']}:{row['revision']}" for row in rows)
 
-    def photos(self, album, query, offset, order, source_id="", year="", month="", revision="", anchor=""):
-        clause, args = self._photo_filter(album, query, source_id, year, month)
+    def photos(self, album, query, offset, order, source_id="", year="", month="", revision="", anchor="", direct=False):
+        clause, args = self._photo_filter(album, query, source_id, year, month, direct)
         sorting = {"name": "p.path COLLATE NOCASE,p.id", "newest": "p.mtime DESC,p.path,p.id",
                    "oldest": "p.mtime,p.path,p.id", "timeline": "p.timeline_at DESC,p.id DESC",
                    "timeline_oldest": "p.timeline_at,p.id"}.get(order, "p.path COLLATE NOCASE,p.id")
@@ -547,8 +564,8 @@ class Library:
                 "previous_date": previous_date, "anchor_offset": anchor_offset,
                 "next": offset + len(rows) if offset + len(rows) < total else None}
 
-    def timeline(self, album="", query="", source_id="", year=""):
-        clause, args = self._photo_filter(album, query, source_id, year)
+    def timeline(self, album="", query="", source_id="", year="", direct=False):
+        clause, args = self._photo_filter(album, query, source_id, year, direct=direct)
         with self.db() as db:
             db.execute("BEGIN")
             revision = self._revision(db, source_id)
