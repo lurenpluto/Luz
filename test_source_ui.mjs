@@ -165,7 +165,8 @@ test('sorting root loose photos never overwrites the source total', async () => 
 test('returning from settings retains photo filters and requests anchored refresh', () => {
   const {context, run} = app(), calls = [];
   context.window = {scrollY:0, scrollTo() {}};
-  context.document.body = {classList:{remove() {}}};
+  context.document.body = {classList:{remove() {}, toggle() {}}};
+  context.syncAlbumUpdates = () => {};
   context.AlbumRoutes = {parse:() => ({source:'one',path:'trip',photos:'all'})};
   context.refreshAlbums = async () => {};
   context.refreshPhotos = async preserve => calls.push(preserve);

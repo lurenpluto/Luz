@@ -77,7 +77,7 @@ class AlbumServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Luz/0.6.0"
+    server_version = "Luz/0.7.0"
 
     def log_message(self, format, *args):
         pass

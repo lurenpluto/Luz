@@ -21,8 +21,8 @@ const AlbumRoutes = {
 };
 
 class LuzAlbums {
-  constructor({api, observe, clearImages, onOpen, onError}) {
-    Object.assign(this, {api, observe, clearImages, onOpen, onError});
+  constructor({api, observe, clearImages, onOpen, onError, onResult}) {
+    Object.assign(this, {api, observe, clearImages, onOpen, onError, onResult});
     this.generation = 0; this.positions = new Map(); this.returnRoute = '#albums';
     for (const mode of ['events', 'years']) document.getElementById('albums-' + mode).onclick = () => this.go({...this.route, mode, offset: 0});
     document.getElementById('album-search').oninput = event => {
@@ -82,7 +82,7 @@ class LuzAlbums {
       const result = await this.api('albums?' + params, undefined, this.controller.signal);
       if (generation !== this.generation) return;
       this.result = result; this.revision = result.revision; this.scopeKey = scopeKey;
-      this.render(result);
+      this.render(result); this.onResult?.(result);
       if (result.parent?.direct_count && !route.query) await this.directPhotos(generation);
       if (generation === this.generation && (entering || oldKey !== this.key)) window.scrollTo({top: this.positions.get(this.key) || 0});
     } catch (error) {
@@ -99,15 +99,13 @@ class LuzAlbums {
       (parent.kind === 'year' ? '年份合集' : '相册合集') + ' · 共 ' + parent.photo_count.toLocaleString() + ' 张照片' :
       result.total.toLocaleString() + ' 个相册与合集 · ' + (this.route.mode === 'events' ? '按日期倒序，展开年份目录' : '保留年份目录，按日期倒序');
     if (result.partial) this.$('album-summary').textContent += ' · 后台仍在整理，内容会逐步补齐';
-    this.$('collection-description').textContent = parent?.description || '';
-    this.$('collection-warning').textContent = parent?.metadata_error || (parent?.cover_missing ? '指定封面暂不可用，当前使用自动封面。' : '');
     this.$('album-breadcrumb').replaceChildren();
     if (parent) {
       this.$('album-breadcrumb').append(this.button('相册', () => this.go({source: this.route.source, mode: this.route.mode})));
       for (const crumb of result.breadcrumbs) this.$('album-breadcrumb').append(document.createTextNode(' / '), this.button(crumb.name, () => this.go({...this.route, path: crumb.path, query: '', offset: 0})));
     }
     this.$('collection-actions').replaceChildren();
-    if (parent?.photo_count) this.$('collection-actions').append(this.button('查看全部 ' + parent.photo_count.toLocaleString() + ' 张照片', () => this.openPhotos(false), 'primary'));
+    if (parent?.photo_count) this.$('collection-actions').append(this.button('浏览全部照片', () => this.openPhotos(false), 'primary'));
     this.clearImages(); this.$('album-grid').replaceChildren(); this.$('album-direct-grid').replaceChildren();
     this.$('album-direct').hidden = true;
     for (const item of result.items) {

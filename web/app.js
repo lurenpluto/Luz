@@ -96,6 +96,7 @@ function clearSearch() {
   refreshPhotos();
 }
 function renderGalleryState() {
+  albumEditor?.renderFacts();
   if (state.albumRoute && !state.albumRoute.photos) return;
   $('gallery-toolbar').hidden = !state.ready || !state.sources.length;
   $('pagination').hidden = photoTimeline?.active || !state.items.length;
@@ -217,6 +218,7 @@ function updateHeading() {
     for (let i = 0; i <= parts.length; i++) $('breadcrumb').append(document.createTextNode(' / '), button(i ? parts[i - 1] : source?.name || '照片来源', () => { location.hash = AlbumRoutes.url({source: route.source, path: parts.slice(0, i).join('/'), mode: route.mode}); }));
   }
   renderSourceNotice();
+  albumEditor?.renderFacts();
 }
 async function selectScope(source = '', album = '', view = '') {
   state.source = source;
@@ -479,7 +481,11 @@ function renderPage() {
   $('album-page').hidden = settings || !route || !!route.photos;
   $('settings-page').hidden = !settings;
   $('back-gallery').textContent = returnFromSettings === '#favorites' ? '返回收藏' : returnFromSettings.startsWith('#albums') ? '返回相册' : '返回照片';
-  $('back-album').hidden = !route?.photos;
+  const compact = !settings && !!route?.source && route.path !== null;
+  document.body.classList.toggle('compact-album', compact);
+  $('album-actions').hidden = !compact;
+  if (changed) { document.body.classList.remove('album-filters-open'); $('album-browse-toggle').setAttribute('aria-expanded','false'); }
+  $('collection-actions').hidden = !!route?.photos;
   $('settings-button').setAttribute('aria-pressed', String(settings));
   $('albums-nav').classList.toggle('selected', !!route);
   $('favorites-nav').classList.toggle('selected', favorites);
@@ -491,7 +497,7 @@ function renderPage() {
   photoTimeline?.visibility(photos);
   syncSidebar();
   state.routeKey = location.hash;
-  albumEditor?.context(route, settings);
+  albumEditor?.context(route, settings); syncAlbumUpdates();
   updateHeading(); renderGalleryState();
   if (changed && state.ready && !settings) Promise.all([refreshAlbums(), refreshPhotos(restoring)]);
 }
@@ -590,10 +596,6 @@ function showPhoto(index) {
   state.selected = Math.max(0, Math.min(index, state.items.length - 1));
   const item = state.items[state.selected];
   $('photo-name').textContent = item.name;
-  const labels = {exif: '拍摄时间', filename: '文件名日期', folder: '相册目录日期', mtime: '文件修改时间'};
-  const date = item.date_precision === 'day' ? item.photo_date : item.timeline_at?.replace('T', ' ');
-  const dimensions = item.width && item.height ? item.width + ' × ' + item.height : '尺寸待确认';
-  $('photo-detail').textContent = `${item.source_name} · ${item.folder || '根目录'} · ${(item.size / 1024 / 1024).toFixed(1)} MB · ${labels[item.date_source]} ${date} · ${dimensions}${item.original_id ? ' · 编辑版' : item.has_aae ? ' · 有编辑记录，尚无编辑图片' : ''}`;
   $('download-original').href = `${service}original/${item.id}?download=1`;
   $('photo').alt = item.name;
   setPhotoView(false);
@@ -601,7 +603,7 @@ function showPhoto(index) {
   $('photo-prev').disabled = state.selected === 0 && state.offset === 0;
   $('photo-next').disabled = state.selected === state.items.length - 1 && state.next === null;
   if (!$('viewer').open) { legacyReturn = {scroll:window.scrollY,focus:document.activeElement}; $('viewer').showModal(); }
-  document.body.classList.add('viewer-open'); favoriteControl?.show(item); photoEditor?.show(item);
+  document.body.classList.add('viewer-open'); favoriteControl?.show(item); photoEditor?.show(item); albumEditor?.showPhoto(item);
 }
 
 async function stepPhoto(direction) {
@@ -650,7 +652,19 @@ $('albums-nav').onclick = $('mobile-albums').onclick = () => { location.hash = A
 $('mobile-photos').onclick = () => selectScope(state.source);
 $('mobile-settings').onclick = openSettings;
 $('favorites-nav').onclick = $('mobile-favorites').onclick = () => { location.hash = 'favorites'; };
-$('back-album').onclick = () => { location.hash = albumBrowser.returnRoute || AlbumRoutes.url({source: state.source}); };
+$('back-album').onclick = () => {
+  const route = state.albumRoute;
+  if (route?.photos && albumBrowser.returnRoute !== location.hash) location.hash = albumBrowser.returnRoute;
+  else location.hash = AlbumRoutes.url({source:route?.source,mode:route?.mode,path:route?.path?.includes('/') ? route.path.split('/').slice(0,-1).join('/') : null});
+};
+$('album-browse-toggle').onclick = () => { const open = document.body.classList.toggle('album-filters-open'); $('album-browse-toggle').setAttribute('aria-expanded',String(open)); };
+function syncAlbumUpdates() {
+  const route = state.albumRoute;
+  $('album-update-action').hidden = !route || (route.photos ? $('timeline-update').hidden : $('album-update').hidden);
+}
+const albumUpdates = new MutationObserver(syncAlbumUpdates);
+for (const id of ['timeline-update','album-update']) albumUpdates.observe($(id),{attributes:true,attributeFilter:['hidden']});
+$('album-update-action').onclick = () => state.albumRoute?.photos ? $('apply-timeline-update').click() : $('album-reload').click();
 window.addEventListener('hashchange', renderPage);
 for (const id of ['add-source', 'add-first-source']) $(id).onclick = () => openSource();
 function suggestSourceName() {
@@ -746,10 +760,11 @@ for (const id of ['grid','album-grid','album-direct-grid']) $(id).addEventListen
 $('original').onclick = () => setPhotoView(!state.originalView);
 $('close').onclick = () => $('viewer').close();
 $('viewer').addEventListener('close', () => {
-  favoriteControl?.close(); photoEditor?.close();
+  favoriteControl?.close(); photoEditor?.close(); albumEditor?.closePhoto();
   const managed = albumBrowser?.viewer || photoTimeline?.suspended;
   albumBrowser?.closeViewer(); photoTimeline?.closeViewer(); document.body.classList.remove('viewer-open');
   if (!managed && legacyReturn) { window.scrollTo({top:legacyReturn.scroll}); legacyReturn.focus?.focus({preventScroll:true}); }
+  if (state.albumCoverDirty && state.albumRoute && !state.albumRoute.photos) { state.albumCoverDirty = false; albumBrowser.load(state.albumRoute,true); }
   if (state.favoriteDirty && state.favorites) { state.favoriteDirty = false; refreshPhotos(true); }
   else if (state.galleryDirty) refreshStatus();
 });
@@ -757,10 +772,12 @@ $('photo-prev').onclick = () => stepPhoto(-1);
 $('photo-next').onclick = () => stepPhoto(1);
 function editableTarget(target) { return target?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(target?.tagName); }
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && photoEditor?.expanded) { event.preventDefault(); photoEditor.hide(true); return; }
+  if (event.key === 'Escape' && albumEditor?.expanded && !$('viewer').open) { event.preventDefault(); albumEditor.hide(true); return; }
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || editableTarget(event.target)) return;
-  if ($('photo-info-dialog').open) return;
+  if (event.target?.closest?.('#photo-details,#album-details')) return;
   if ($('viewer').open) {
-    if (event.key.toLowerCase() === 'i' && !event.repeat) { event.preventDefault(); photoEditor.open(); return; }
+    if (event.key.toLowerCase() === 'i' && !event.repeat) { event.preventDefault(); photoEditor.toggle(); return; }
     if (state.originalView && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) {
       event.preventDefault();
       $('photo-container').scrollBy({left:({ArrowLeft:-120,ArrowRight:120}[event.key] || 0),top:({ArrowUp:-120,ArrowDown:120}[event.key] || 0)});
@@ -769,8 +786,9 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (document.querySelector('dialog[open]')) return;
+  if (event.key.toLowerCase() === 'i' && albumEditor?.scope && !event.repeat) { event.preventDefault(); $('album-info-toggle').click(); return; }
   if (event.key === 'Escape') { document.body.classList.remove('menu-open'); syncSidebar(); $('menu').focus(); }
-  else if (event.key === '/' && location.hash !== '#settings') { event.preventDefault(); (state.albumRoute && !state.albumRoute.photos ? $('album-search') : $('search')).focus(); }
+  else if (event.key === '/' && location.hash !== '#settings') { event.preventDefault(); if (state.albumRoute?.source && state.albumRoute.path !== null) { document.body.classList.add('album-filters-open'); $('album-browse-toggle').setAttribute('aria-expanded','true'); } (state.albumRoute && !state.albumRoute.photos ? $('album-search') : $('search')).focus(); }
   else if (event.key === '?') { event.preventDefault(); $('shortcuts-dialog').showModal(); }
 });
 let touchStart;
@@ -801,6 +819,7 @@ photoTimeline = new LuzTimeline({
   },
 });
 albumBrowser = new LuzAlbums({
+  onResult() { albumEditor?.renderFacts(); },
   api, observe: image => observer.observe(image), clearImages() { observer.disconnect(); imageQueue.length = 0; },
   onOpen(result, index) { state.items = result.items; state.offset = result.offset; state.total = result.total; state.next = result.next; showPhoto(index); },
   onError(error) {
@@ -821,19 +840,36 @@ function applyFavorite(result) {
     else { state.favoriteDirty = false; refreshPhotos(true); }
   }
 }
-photoEditor = new LuzPhotoEditor({api});
+photoEditor = new LuzPhotoEditor({api,onError:detailsLogin});
 favoriteControl = new LuzFavorites({api,button:$('favorite-photo'),message:$('favorite-message'),onChange:applyFavorite,
   onError(error) { if (error.login) { const link = element('a','登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target='_top'; $('favorite-message').append(link); } }
 });
-albumEditor = new LuzAlbumEditor({api, onHeading: updateHeading,
-  onSaved(scope, result) {
+function detailsLogin(error, node) {
+  if (error.login) { const link = element('a','登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target = '_top';node.append(link); }
+}
+albumEditor = new LuzAlbumEditor({api,onHeading:updateHeading,onError:detailsLogin,
+  getFacts() {
+    const route = state.albumRoute, source = currentSource(), parent = albumBrowser?.result?.parent;
+    if (!route) return [];
+    return [
+      ['照片来源',source?.name], ['文件夹',route.path || '来源根目录'],
+      ['照片数量', (route.photos ? state.total : parent?.photo_count ?? 0).toLocaleString() + ' 张'],
+      ['浏览范围',route.photos === 'direct' ? '本目录照片' : route.photos ? '包括子相册' : '相册合集'],
+      ['来源状态',source ? statusLabel(source) : '正在连接'],
+      ['整理进度',source && metadataBusy(source) ? metadataSummary(source) : null],
+      ['来源提示',source?.error], ['磁盘位置',source?.root]
+    ];
+  },
+  onSaved(scope,result) {
     if (state.albumRoute?.source === scope.source && state.albumRoute.path === scope.path) {
-      albumEditor.context(state.albumRoute, location.hash === '#settings', true);
-      if (!state.albumRoute.photos) albumBrowser.reload();
+      albumEditor.data = result; updateHeading();
+      if (!state.albumRoute.photos) {
+        if ($('viewer').open) state.albumCoverDirty = true;
+        else albumBrowser.load(state.albumRoute,true);
+      }
     }
     refreshStatus();
-  },
-  onError(error, node) { if (error.login) { const link = element('a', '登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target = '_top'; node.append(link); } }
+  }
 });
 renderPage();
 refreshStatus(true);

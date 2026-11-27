@@ -228,3 +228,18 @@ IAB使用隔离示例图库验证保存、重开恢复、I快捷键、Esc返回�
 部署审计17个运行文件与源码一致；schema7，照片ID、2,616组关联、已有相册manifest与收藏集合均保留（真实收藏仍为0，1份相册manifest和1条身份绑定）。quick_check/foreign_key_check通过，收藏迁移待处理/失败/目录问题均0。native、HTTPS后端路径与应用根入口的HTML/app.js/photo-editor.js/style.css一致；两条后端入口的XMP读写、收藏读取、status共8次匿名请求均返回401。审计为 `.local/xmp-deployment-audit.json`，性能和安装记录为 `.local/xmp-*`。
 
 README、AGENTS、设计状态与XMP协议说明、native安装器、容器试验包清单联动更新。无新运行依赖，无BuckyOS协议/SDK/CLI/共享类型或分发skills修改，系统手册不受影响；容器试验仍只读挂载，未声称其可写XMP。第三阶段本批改动保留未提交，供审阅；第四阶段完整迁移验收仍待推进。
+
+
+## 2026-11-27：0.7.0 内容布局与详情侧栏
+
+此前 XMP 批次已提交为 `6cbb960`。本批改动集中在 `web/app.js`、`web/album-editor.js`、`web/photo-editor.js`、HTML/CSS 与相册页面联动：相册/合集保留标题、图片和顶部操作栏，搜索排序折叠到筛选；目录、数量和来源状态移到详情。照片与相册可在详情侧栏直接编辑并显式保存。大图“设为封面”只作用于当前相册或合集，仅提交 cover，保留未保存文字并推进同一基线的本页草稿。PC 右侧显示，手机底部抽屉；I 切换、Esc 优先收起、/ 展开搜索，输入文字时不触发照片快捷键。未保存草稿只在当前页面内存保留，网页刷新会丢失。
+
+没有改变 JSON/XMP 格式、HTTP 协议、SQLite schema7、鉴权或原图只读边界。没有新增运行依赖；详细相机参数/GPS 尚未采集。README、AGENTS、相册 manifest 与 XMP 文档同步。BuckyOS CLI、SDK、协议、内置 skills 没有变更，因此系统手册无需更新；容器试验的只读限制不变。
+
+验证：`node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs test_favorites.mjs test_album_editor.mjs test_photo_editor.mjs` 全部80项通过，含十万张照片布局/分页缓存边界、草稿切换恢复、保存中关闭/重开、迟到响应隔离、外部revision冲突和快捷封面作用范围。所有 `web/*.js` 语法检查及 `git diff --check` 通过。`python -m unittest -v test_album_metadata test_xmp test_metadata.PayloadTests` 的37项全部通过、无跳过，含真实 ExifTool 双向互通；本次没有重复全套后台/网关/HEIC测试，因为除版本响应头外未改后台实现。
+
+IAB在隔离的83张示例图库中验证标准相册/合集、直接保存说明与标题、封面回到卡片后刷新、相册草稿与快捷封面同时使用、照片草稿前后切换恢复、网页刷新后从旁车回读、I/Esc与/、筛选展开、内容更新后保留位置，以及全库浏览不显示相册封面按钮。1280×720、390×844和320×740检查通过；修正窄屏合集按钮溢出，控制台无JS错误。截图保存于本会话visualizations目录，均为示例照片。未在真实用户照片目录写测试说明，未做实体手机触控或真实owner会话的保存验证。
+
+native后台与Web PIKG均升级到0.7.0，构建/打包验证通过、安装任务Succeeded、包校验12/12。CLI仍打印staging lease expired清理警告；首次状态读到旧静态证据尚未就绪，稍后回读0.7.0、READY、1个就绪实例，并核对公网内容成功，没有改BuckyOS系统代码来规避。
+
+升级前备份：`H:\work\Luz\.local\runtime-backups\20261127-212809`。17个运行文件与源码逐字节一致，三个本机/公网入口的HTML及本次变更JS/CSS相同。schema7，149,772个物理文件、147,156张可见照片、2,616组编辑关联保留；已有1份manifest、1条身份绑定、收藏集合不变（真实收藏仍为0）。quick_check/foreign_key_check通过，收藏迁移待处理/失败/目录问题均为0；8次匿名接口检查均为401。审计与安装记录在忽略的 `.local/layout-*`，测试服务已停止。本布局批次保留未提交。

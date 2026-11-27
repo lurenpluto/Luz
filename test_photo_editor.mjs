@@ -5,14 +5,14 @@ import vm from 'node:vm';
 
 function setup(api) {
   class Node {
-    constructor(){this.value='';this.hidden=false;this.disabled=false;this.textContent='';this.listeners={};}
+    constructor(){this.value='';this.hidden=false;this.disabled=false;this.textContent='';this.listeners={};this.children=[];this.classList={toggle(){}};}
     addEventListener(name,fn){this.listeners[name]=fn;}
-    focus(){}
+    focus(){} setAttribute(k,v){this[k]=v;} append(...items){this.children.push(...items);} replaceChildren(...items){this.children=items;}
     showModal(){this.open=true;}
     close(){this.open=false;this.listeners.close?.();}
   }
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);};
-  const context=vm.createContext({module:{exports:{}},document:{getElementById:get}});
+  const context=vm.createContext({module:{exports:{}},document:{getElementById:get,createElement:()=>new Node()}});
   vm.runInContext(readFileSync(new URL('web/photo-editor.js',import.meta.url),'utf8'),context);
   const saved=[];
   const editor=new context.module.exports.LuzPhotoEditor({api,onSaved:(...args)=>saved.push(args)});
@@ -25,7 +25,7 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{reso
 test('load explains file, variant, sharing and preserved languages without mutation',async()=>{
   const calls=[],{editor,get}=setup(async(path,body)=>{calls.push({path,body});return data();});await editor.open();
   assert.equal(calls.length,1);assert.equal(calls[0].body,undefined);assert.match(get('photo-info-status').textContent,/fr-FR/);
-  assert.match(get('photo-info-filename').textContent,/当前编辑版/);assert.match(get('photo-info-storage').textContent,/test.HEIC.xmp/);
+  assert.match(get('photo-facts').children.map(n=>n.textContent).join(' '),/编辑版/);assert.match(get('photo-info-storage').textContent,/test.HEIC.xmp/);
 });
 test('saving sends only changed fields with revision and keeps comma tags intact',async()=>{
   const calls=[],{editor,get,saved}=setup(async(path,body)=>{calls.push({path,body});return data({revision:body?'r2':'r1'});});
@@ -46,21 +46,52 @@ test('conflict retains draft and blocks overwrite until explicit reload',async()
   const {editor,get,saved}=setup(async(path,body)=>{if(body)throw Object.assign(new Error('外部修改'),{status:409});return data();});
   await editor.open();get('photo-info-title').value='草稿';await editor.save();await editor.save();
   assert.equal(get('photo-info-title').value,'草稿');assert.equal(get('photo-info-save').disabled,true);assert.equal(get('photo-info-reload').hidden,false);assert.equal(saved.length,0);
-  await editor.open();assert.equal(get('photo-info-title').value,'标题');assert.equal(get('photo-info-save').disabled,false);
+  await editor.open(true);assert.equal(get('photo-info-title').value,'标题');assert.equal(get('photo-info-save').disabled,false);
 });
 test('read-only failure is visible, preserves draft and permits retry',async()=>{
   const {editor,get,saved}=setup(async(path,body)=>{if(body)throw Object.assign(new Error('只读磁盘'),{status:422});return data();});
   await editor.open();get('photo-info-description').value='my draft';await editor.save();
   assert.equal(get('photo-info-description').value,'my draft');assert.equal(get('photo-info-save').disabled,false);assert.equal(saved.length,0);assert.match(get('photo-info-error').textContent,/只读/);
 });
-test('late read never populates another photo or a closed dialog',async()=>{
-  const pending=deferred();const {editor,get}=setup(()=>pending.promise);const opening=editor.open();editor.show({id:'two',name:'two.jpg'});
-  pending.resolve(data());await opening;assert.equal(editor.data,null);assert.equal(get('photo-info-dialog').open,false);
+test('late reads cannot populate another photo or a collapsed panel',async()=>{
+  const a=deferred(),b=deferred();let count=0;
+  const {editor,get}=setup(()=>++count===1?a.promise:b.promise);
+  const first=editor.open(),second=editor.show({id:'two',name:'two.jpg'});
+  b.resolve(data({title:'第二张'}));await second;a.resolve(data({title:'第一张'}));await first;
+  assert.equal(get('photo-info-title').value,'第二张');
+  editor.api=()=>a.promise;const opening=editor.open();editor.hide();await opening;
+  assert.equal(editor.data,null);assert.equal(get('photo-details').hidden,true);
 });
-test('rapid save clicks mutate once and late save cannot change next photo',async()=>{
-  const pending=deferred();let mutations=0;const {editor,get,saved}=setup(async(path,body)=>{if(body){mutations++;return pending.promise;}return data();});
-  await editor.open();get('photo-info-title').value='draft';const save=editor.save();await editor.save();editor.show({id:'two',name:'two.jpg'});
-  pending.resolve(data({title:'saved'}));await save;assert.equal(mutations,1);assert.equal(saved.length,1);assert.equal(editor.item.id,'two');assert.equal(get('photo-info-dialog').open,false);
+test('rapid save clicks mutate once and late save cannot change the next photo',async()=>{
+  const pending=deferred();let mutations=0;
+  const {editor,get,saved}=setup(async(path,body)=>{if(body){mutations++;return pending.promise;}return data({title:path.endsWith('two')?'第二张':'标题'});});
+  await editor.open();get('photo-info-title').value='draft';const saving=editor.save();await editor.save();await editor.show({id:'two',name:'two.jpg'});
+  pending.resolve(data({title:'saved',revision:'r2'}));await saving;
+  assert.equal(mutations,1);assert.equal(saved.length,1);assert.equal(get('photo-info-title').value,'第二张');assert.equal(editor.expanded,true);
+});
+test('toggle and photo navigation retain separate unsaved drafts',async()=>{
+  const {editor,get}=setup(async()=>data());await editor.open();get('photo-info-title').value='第一张草稿';editor.hide();await editor.open();
+  assert.equal(get('photo-info-title').value,'第一张草稿');
+  await editor.show({id:'two',name:'two.jpg'});get('photo-info-title').value='第二张草稿';await editor.show({id:'one',name:'one.jpg'});
+  assert.equal(get('photo-info-title').value,'第一张草稿');
+  await editor.show({id:'two',name:'two.jpg'});assert.equal(get('photo-info-title').value,'第二张草稿');
+});
+test('restored draft detects external revision and remains copyable',async()=>{
+  let remote=data();const {editor,get}=setup(async()=>remote);await editor.open();get('photo-info-title').value='本地草稿';editor.hide();remote=data({revision:'r2',title:'外部'});await editor.open();
+  assert.equal(get('photo-info-title').value,'本地草稿');assert.equal(get('photo-info-save').disabled,true);assert.equal(get('photo-info-fields').disabled,false);
+  await editor.open(true);assert.equal(get('photo-info-title').value,'外部');assert.equal(editor.blocked,false);
+});
+test('save completing while panel is closed never resurrects old draft',async()=>{
+  const pending=deferred();let remote=data();const {editor,get}=setup(async(path,body)=>body?pending.promise:remote);
+  await editor.open();get('photo-info-title').value='已保存内容';const saving=editor.save();editor.hide();
+  remote=data({title:'已保存内容',revision:'r2'});pending.resolve(remote);await saving;await editor.open();
+  assert.equal(editor.data.revision,'r2');assert.equal(editor.drafts.size,0);assert.equal(editor.blocked,false);
+});
+test('reopen during pending save refreshes to the confirmed revision',async()=>{
+  const pending=deferred();let remote=data();const {editor,get}=setup(async(path,body)=>body?pending.promise:remote);
+  await editor.open();get('photo-info-title').value='保存内容';const saving=editor.save();editor.hide();await editor.open();
+  assert.equal(get('photo-info-save').disabled,true);remote=data({title:'保存内容',revision:'r2'});pending.resolve(remote);await saving;await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(editor.data.revision,'r2');assert.equal(get('photo-info-title').value,'保存内容');assert.equal(editor.blocked,false);
 });
 test('unsupported sidecar disables editor and provides reload',async()=>{
   const {editor,get}=setup(async()=>{throw new Error('格式不支持');});await editor.open();
