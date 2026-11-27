@@ -84,6 +84,11 @@ class Library:
                 if not backup.exists():
                     with contextlib.closing(sqlite3.connect(backup)) as destination:
                         db.backup(destination)
+            if not legacy and any(row["name"] == "timeline_at" for row in db.execute("PRAGMA table_info(photos)")) and not db.execute("PRAGMA table_info(favorites)").fetchall():
+                backup = self.data / "library-v3-backup.sqlite"
+                if not backup.exists():
+                    with contextlib.closing(sqlite3.connect(backup)) as destination:
+                        db.backup(destination)
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY,value TEXT NOT NULL)")
@@ -132,7 +137,9 @@ class Library:
                            (uuid.uuid4().hex, "我的照片", str(photo_root), 1, time.time_ns()))
             db.execute("INSERT OR REPLACE INTO settings VALUES ('sources_initialized','1')")
             self._initialize_metadata(db)
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','3')")
+            db.execute("CREATE TABLE IF NOT EXISTS favorites (photo_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,created_at INTEGER NOT NULL)")
+            db.execute("INSERT OR IGNORE INTO settings VALUES ('favorites_revision','0')")
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('schema_version','4')")
             db.execute("DELETE FROM settings WHERE key='root'")
             db.execute("UPDATE sources SET state='queued' WHERE state='scanning'")
 
@@ -270,8 +277,9 @@ class Library:
             return [dict(row) for row in db.execute("""SELECT s.*,count(p.source_id) AS total,
                 coalesce(sum(p.metadata_state='pending'),0) AS metadata_pending,
                 coalesce(sum(p.metadata_state='ready'),0) AS metadata_ready,
-                coalesce(sum(p.metadata_state='error'),0) AS metadata_failed
-                FROM sources s LEFT JOIN photos p ON p.source_id=s.id GROUP BY s.id ORDER BY s.rowid""")]
+                coalesce(sum(p.metadata_state='error'),0) AS metadata_failed,
+                count(f.photo_id) AS favorite_total
+                FROM sources s LEFT JOIN photos p ON p.source_id=s.id LEFT JOIN favorites f ON f.photo_id=p.id GROUP BY s.id ORDER BY s.rowid""")]
 
     def add_source(self, path, name, recursive=True):
         root = self._directory(path)
@@ -463,7 +471,10 @@ class Library:
         selected = [s for s in sources if not source_id or s["id"] == source_id]
         if source_id and not selected:
             raise SourceError("该照片来源已被移除。", 404)
-        return {"sources": sources, "host": self.host, "total": sum(s["total"] for s in selected),
+        with self.db() as db:
+            favorites_revision = self._favorites_revision(db)
+        return {"favorites_revision": favorites_revision, "favorite_total": sum(s["favorite_total"] for s in selected),
+                "sources": sources, "host": self.host, "total": sum(s["total"] for s in selected),
                 "all_total": sum(s["total"] for s in sources), "scanning": any(s["state"] in ("queued", "scanning") for s in selected),
                 "metadata": {"pending": sum(s["metadata_pending"] for s in selected),
                              "ready": sum(s["metadata_ready"] for s in selected),
@@ -491,7 +502,7 @@ class Library:
             raise SourceError("相册索引已更新，请刷新相册列表。", 409)
         return catalog.listing(source_id, parent, mode, query, offset)
 
-    def _photo_filter(self, album, query, source_id, year="", month="", direct=False):
+    def _photo_filter(self, album, query, source_id, year="", month="", direct=False, favorites=False):
         where, args = [], []
         if source_id:
             self.source(source_id)
@@ -506,6 +517,8 @@ class Library:
             else:
                 where.append("(p.folder=? OR substr(p.folder,1,?)=?)")
                 args.extend((album, len(album) + 1, album + "/"))
+        if favorites:
+            where.append("p.id IN (SELECT photo_id FROM favorites)")
         if query:
             where.append("p.path LIKE ? ESCAPE '\\'")
             args.append("%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
@@ -520,18 +533,18 @@ class Library:
             args.extend((f"{int(year):04d}-{first:02d}-01", f"{int(year):04d}-{last:02d}-01"))
         return " WHERE " + " AND ".join(where) if where else "", args
 
-    def _revision(self, db, source_id):
+    def _revision(self, db, source_id, favorites=False):
         rows = db.execute("SELECT id,revision FROM sources WHERE (?='' OR id=?) ORDER BY rowid", (source_id, source_id))
-        return ":".join(f"{row['id']}:{row['revision']}" for row in rows)
+        return ":".join(f"{row['id']}:{row['revision']}" for row in rows) + (":favorites:" + self._favorites_revision(db) if favorites else "")
 
-    def photos(self, album, query, offset, order, source_id="", year="", month="", revision="", anchor="", direct=False):
-        clause, args = self._photo_filter(album, query, source_id, year, month, direct)
+    def photos(self, album, query, offset, order, source_id="", year="", month="", revision="", anchor="", direct=False, favorites=False):
+        clause, args = self._photo_filter(album, query, source_id, year, month, direct, favorites)
         sorting = {"name": "p.path COLLATE NOCASE,p.id", "newest": "p.mtime DESC,p.path,p.id",
                    "oldest": "p.mtime,p.path,p.id", "timeline": "p.timeline_at DESC,p.id DESC",
                    "timeline_oldest": "p.timeline_at,p.id"}.get(order, "p.path COLLATE NOCASE,p.id")
         with self.db() as db:
             db.execute("BEGIN")
-            current_revision = self._revision(db, source_id)
+            current_revision = self._revision(db, source_id, favorites)
             if revision and revision != current_revision:
                 raise SourceError("照片索引已更新，请重新加载当前月份。", 409)
             anchor_offset = None
@@ -552,23 +565,24 @@ class Library:
                 previous_date = previous[0] if previous else None
             rows = db.execute("""SELECT p.id,p.name,p.folder,p.size,p.mtime,p.source_id,s.name AS source_name,s.state AS source_state,
                 p.timeline_at,p.photo_date,p.date_source,p.date_precision,p.captured_at,p.width,p.height,p.rotation,
-                p.metadata_state,p.metadata_error
+                p.metadata_state,p.metadata_error,EXISTS(SELECT 1 FROM favorites f WHERE f.photo_id=p.id) AS favorite
                 FROM photos p JOIN sources s ON s.id=p.source_id""" + clause + " ORDER BY " + sorting + " LIMIT 60 OFFSET ?",
                               [*args, offset]).fetchall()
         items = []
         for row in rows:
             item = dict(row)
+            item["favorite"] = bool(row["favorite"])
             item["aspect_ratio"] = row["width"] / row["height"] if row["width"] and row["height"] else None
             items.append(item)
         return {"items": items, "total": total, "offset": offset, "revision": current_revision,
                 "previous_date": previous_date, "anchor_offset": anchor_offset,
                 "next": offset + len(rows) if offset + len(rows) < total else None}
 
-    def timeline(self, album="", query="", source_id="", year="", direct=False):
-        clause, args = self._photo_filter(album, query, source_id, year, direct=direct)
+    def timeline(self, album="", query="", source_id="", year="", direct=False, favorites=False):
+        clause, args = self._photo_filter(album, query, source_id, year, direct=direct, favorites=favorites)
         with self.db() as db:
             db.execute("BEGIN")
-            revision = self._revision(db, source_id)
+            revision = self._revision(db, source_id, favorites)
             rows = db.execute("""SELECT substr(p.photo_date,1,7) AS month,count(*) AS count,
                 min(p.photo_date) AS first_date,max(p.photo_date) AS last_date,
                 sum(p.metadata_state='pending') AS pending,sum(p.metadata_state='error') AS failed
@@ -579,6 +593,32 @@ class Library:
         pending = sum(row["pending"] for row in items)
         return {"items": items, "total": sum(row["count"] for row in items), "pending": pending,
                 "failed": sum(row["failed"] for row in items), "partial": scanning or pending > 0, "revision": revision}
+
+    def _favorites_revision(self, db):
+        return db.execute("SELECT value FROM settings WHERE key='favorites_revision'").fetchone()[0]
+
+    def favorite(self, ident, value=None):
+        if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
+            raise SourceError("照片不存在。", 404)
+        if value is not None and type(value) is not bool:
+            raise SourceError("收藏状态必须是布尔值。")
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE" if value is not None else "BEGIN")
+            photo = db.execute("SELECT source_id FROM photos WHERE id=?", (ident,)).fetchone()
+            if not photo:
+                raise SourceError("照片记录已移除。", 404)
+            if value is not None:
+                if value:
+                    changed = db.execute("INSERT OR IGNORE INTO favorites VALUES (?,?)", (ident, time.time_ns())).rowcount
+                else:
+                    changed = db.execute("DELETE FROM favorites WHERE photo_id=?", (ident,)).rowcount
+                if changed:
+                    db.execute("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='favorites_revision'")
+            saved = bool(db.execute("SELECT 1 FROM favorites WHERE photo_id=?", (ident,)).fetchone())
+            total = db.execute("SELECT count(*) FROM favorites").fetchone()[0]
+            source_total = db.execute("SELECT count(*) FROM favorites f JOIN photos p ON p.id=f.photo_id WHERE p.source_id=?", (photo['source_id'],)).fetchone()[0]
+            return {"id": ident, "favorite": saved, "source_id": photo['source_id'], "source_favorite_total": source_total,
+                    "favorite_total": total, "favorites_revision": self._favorites_revision(db)}
 
     def safe_path(self, relative, source_id):
         source = self.source(source_id)

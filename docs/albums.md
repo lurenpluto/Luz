@@ -47,7 +47,7 @@
 
 `api/photos` 和 `api/timeline` 新增 `direct=1`：只查 `source` 指定来源下、`album` 精确目录中的照片，空 album 表示根目录；未开启时继续递归查询目录子树。此筛选不能省略 source。原有 revision、年月过滤、照片锚点和 owner 鉴权继续生效。
 
-`album_catalog.py` 从 SQLite 聚合照片和目录，推导祖先目录，按索引版本保留一个目录快照。它不扫描磁盘，不探测 EXIF，不将全部照片对象读入内存。新增 `(source_id,folder,timeline_at DESC,id DESC)` 索引用于取封面；数据库仍为 schema 3，没有新增业务表或外部依赖。
+`album_catalog.py` 从 SQLite 聚合照片和目录，推导祖先目录，按索引版本保留一个目录快照。它不扫描磁盘，不探测 EXIF，不将全部照片对象读入内存。新增 `(source_id,folder,timeline_at DESC,id DESC)` 索引用于取封面；相册本身不新增业务表或外部依赖；当前 schema 4 的新增表用于收藏，见 [收藏](favorites.md)。
 
 `web/albums.js` 管理卡片、hash 路由、搜索、分页和返回位置；`web/app.js` 连接来源、设置、会话和既有 `web/timeline.js`。`install_host.py` 与容器试验包清单已包含新 Python/JS 文件；静态 PIKG 的 web 规则自动包含脚本。升级需同时更新 native 后台和 Web 资源，仅覆盖前端不能使用新 API。本轮未安装或重启运行中的服务。
 

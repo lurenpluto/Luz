@@ -1,8 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const service = '/photo-album/';
 function savedSource() { try { return localStorage.getItem('luz.source') || ''; } catch { return ''; } }
-const state = {source: savedSource(), sources: [], host: '', album: '', direct: false, albumRoute: null, routeKey: null, query: '', sort: 'timeline', offset: 0, next: null, total: 0, items: [], selected: 0, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
-let photoTimeline, albumBrowser;
+const state = {source: savedSource(), sources: [], host: '', album: '', direct: false, albumRoute: null, favorites: false, favoritesRevision: '', favoriteDirty: false, routeKey: null, query: '', sort: 'timeline', offset: 0, next: null, total: 0, items: [], selected: 0, request: 0, ready: false, revision: '', photoRevision: '', edit: '', removing: '', directory: '', directoryNext: null, connected: false, connectionError: null, photosError: null, loadingPhotos: false, sourceBusy: false, removeBusy: false, suggestedName: '', galleryDirty: false};
+let photoTimeline, albumBrowser, favoriteControl;
 let activeImages = 0;
 const imageQueue = [];
 const observer = new IntersectionObserver((entries) => {
@@ -113,11 +113,11 @@ function renderGalleryState() {
     return;
   }
   if (state.items.length) { message(''); return; }
-  const empty = galleryEmptyState(state.sources, state.source, state.query, state.album);
+  const empty = state.favorites ? {kind:'favorites', title:state.query ? '没有找到匹配的收藏' : '把喜欢的画面留在这里', text:state.query ? '换个关键词，或清除搜索再看看。' : '打开一张照片，点击星标或按 F 收藏。收藏只记录在 Luz 中，原照片保持不变。', label:state.query ? '清除搜索' : '去浏览照片', action:state.query ? 'clear' : 'photos'} : galleryEmptyState(state.sources, state.source, state.query, state.album);
   const stamp = JSON.stringify([state.source, empty]);
   if ($('message').dataset.stamp === stamp) return;
   $('message').dataset.stamp = stamp;
-  const actions = {add: () => { openSettings(); openSource(); }, clear: clearSearch, manage: openSettings, scan: () => requestScan(state.source), root: () => selectScope(state.source)};
+  const actions = {photos: () => selectScope(state.source), add: () => { openSettings(); openSource(); }, clear: clearSearch, manage: openSettings, scan: () => requestScan(state.source), root: () => selectScope(state.source)};
   $('message').hidden = false;
   $('message').dataset.kind = empty.kind;
   const image = document.createElement('img');
@@ -196,7 +196,7 @@ function statusLabel(source) {
 }
 function updateHeading() {
   const source = currentSource();
-  $('heading').textContent = state.album ? state.album.split('/').at(-1) : source ? source.name : '那些值得留住的时光';
+  $('heading').textContent = state.favorites ? '收藏' : state.album ? state.album.split('/').at(-1) : source ? source.name : '那些值得留住的时光';
   $('breadcrumb').replaceChildren();
   if (state.album) {
     $('breadcrumb').append(button(source?.name || '照片来源', () => selectScope(state.source)));
@@ -204,9 +204,10 @@ function updateHeading() {
     parts.forEach((name, index) => $('breadcrumb').append(document.createTextNode(' / '), button(name, () => selectScope(state.source, parts.slice(0, index + 1).join('/')))));
   }
   const count = source ? source.total : state.sources.reduce((total, item) => total + item.total, 0);
-  $('total').textContent = (state.albumRoute?.photos ? state.total : count).toLocaleString();
+  $('total').textContent = (state.albumRoute?.photos || state.favorites ? state.total : count).toLocaleString();
   $('sidebar-count').textContent = count.toLocaleString();
-  $('all').classList.toggle('selected', !state.albumRoute && location.hash !== '#settings');
+  $('favorite-count').textContent = state.sources.filter(item => !state.source || item.id === state.source).reduce((sum, item) => sum + (item.favorite_total || 0), 0).toLocaleString();
+  $('all').classList.toggle('selected', !state.albumRoute && !state.favorites && location.hash !== '#settings');
   $('source').textContent = source ? '照片来源：' + source.root + ' · 原文件只读' : '原照片保留原位 · 索引每 30 分钟自动检查更新';
   if (state.albumRoute?.photos) {
     const route = state.albumRoute;
@@ -216,7 +217,7 @@ function updateHeading() {
   }
   renderSourceNotice();
 }
-async function selectScope(source = '', album = '') {
+async function selectScope(source = '', album = '', view = '') {
   state.source = source;
   state.album = album;
   state.offset = 0;
@@ -228,7 +229,8 @@ async function selectScope(source = '', album = '') {
   if ($('viewer').open) $('viewer').close();
   document.body.classList.remove('menu-open');
   state.direct = false;
-  if (location.hash) { location.hash = ''; return; }
+  const hash = view === 'favorites' ? '#favorites' : '';
+  if (location.hash !== hash) { location.hash = hash; return; }
   updateHeading();
   await Promise.all([refreshAlbums(), refreshPhotos()]);
 }
@@ -245,7 +247,7 @@ async function refreshPhotos(preserve = false) {
     state.photosError = null;
     state.loadingPhotos = true;
     renderGalleryState();
-    await photoTimeline.start({source: state.source, album: state.album, q: state.query, direct: state.direct ? '1' : '0'}, preserve);
+    await photoTimeline.start({source: state.source, album: state.album, q: state.query, direct: state.direct ? '1' : '0', favorites: state.favorites ? '1' : '0'}, preserve);
     return;
   }
   photoTimeline?.stop();
@@ -254,7 +256,7 @@ async function refreshPhotos(preserve = false) {
   $('grid').setAttribute('aria-busy', 'true');
   state.loadingPhotos = true;
   renderGalleryState();
-  const params = new URLSearchParams({source: state.source, album: state.album, q: state.query, sort: state.sort, direct: state.direct ? '1' : '0', offset: String(state.offset)});
+  const params = new URLSearchParams({source: state.source, album: state.album, q: state.query, sort: state.sort, direct: state.direct ? '1' : '0', favorites: state.favorites ? '1' : '0', offset: String(state.offset)});
   if (state.offset && state.photoRevision && state.sort.startsWith('timeline')) params.set('revision', state.photoRevision);
   try {
     const result = await api('photos?' + params);
@@ -267,9 +269,9 @@ async function refreshPhotos(preserve = false) {
     state.photoRevision = result.revision;
     state.items = result.items;
     state.total = result.total;
-    if (state.albumRoute?.photos) $('total').textContent = result.total.toLocaleString();
+    if (state.albumRoute?.photos || state.favorites) $('total').textContent = result.total.toLocaleString();
     state.next = result.next;
-    if (!state.query && !state.album && !state.direct) {
+    if (!state.query && !state.album && !state.direct && !state.favorites) {
       const selected = currentSource();
       if (selected) selected.total = result.total;
       $('total').textContent = result.total.toLocaleString();
@@ -281,6 +283,7 @@ async function refreshPhotos(preserve = false) {
     for (const [index, item] of result.items.entries()) {
       const card = button('', () => showPhoto(index), 'photo-card');
       card.setAttribute('aria-label', '查看 ' + item.name);
+      card.dataset.photoId = item.id; card.dataset.favorite = String(!!item.favorite);
       const picture = element('div', '', 'photo-image');
       const placeholder = element('span', '正在生成预览');
       const img = document.createElement('img');
@@ -382,6 +385,7 @@ function refreshStatus(force = false) {
     try {
       const status = await api('status');
       const changed = status.revision !== state.revision;
+      const favoritesChanged = state.favoritesRevision !== (status.favorites_revision || '');
       const first = !state.ready;
       state.connected = true;
       state.connectionError = null;
@@ -389,6 +393,7 @@ function refreshStatus(force = false) {
       const removedSource = state.sources.some(source => !status.sources.some(current => current.id === source.id));
       state.sources = status.sources;
       state.host = status.host;
+      state.favoritesRevision = status.favorites_revision || '';
       if (state.source && !currentSource()) {
         state.source = ''; state.album = ''; state.direct = false; state.offset = 0; rememberSource();
         if (state.albumRoute) {
@@ -401,12 +406,12 @@ function refreshStatus(force = false) {
       renderSources();
       updateHeading();
       $('settings-error').hidden = true;
-      if (force || changed || first || state.galleryDirty) {
+      if (force || changed || favoritesChanged || first || state.galleryDirty) {
         if ($('viewer').open) state.galleryDirty = true;
         else if (state.albumRoute && !state.albumRoute.photos && !force && !first && !removedSource && albumBrowser?.result) { state.galleryDirty = false; albumBrowser.changed(); }
         else if (photoTimeline?.active && !force && !first && !removedSource && state.total && (!state.source || currentSource())) {
           state.galleryDirty = false;
-          photoTimeline.changed();
+          photoTimeline.changed(favoritesChanged && !changed ? '收藏已更新，刷新后同步' : undefined);
         } else { state.galleryDirty = false; await Promise.all([refreshAlbums(force), refreshPhotos(force)]); }
       }
       renderGalleryState();
@@ -438,33 +443,36 @@ function settingsError(error) {
 let galleryScroll = 0, returnFromSettings = '';
 function openSettings() { location.hash = 'settings'; }
 function renderPage() {
-  const settings = location.hash === '#settings', route = AlbumRoutes.parse(location.hash);
+  const settings = location.hash === '#settings', route = AlbumRoutes.parse(location.hash), favorites = location.hash === '#favorites';
   const changed = state.routeKey !== location.hash;
   const restoring = !settings && state.routeKey === '#settings' && location.hash === returnFromSettings;
   if (settings && state.routeKey !== '#settings') { galleryScroll = window.scrollY; returnFromSettings = state.routeKey || ''; albumBrowser?.leave(); }
   if (!settings) {
     if (changed && $('viewer').open) $('viewer').close();
     if (changed && state.albumRoute && !state.albumRoute.photos && (!route || route.photos)) albumBrowser?.leave();
-    const previous = state.albumRoute;
+    const previous = state.albumRoute, previousFavorites = state.favorites;
+    state.favorites = favorites;
     state.albumRoute = route;
     if (route) { state.source = route.source; state.album = route.photos ? route.path || '' : ''; state.direct = route.photos === 'direct'; rememberSource(); $('source-select').value = state.source; }
     else if (previous) { state.album = ''; state.direct = false; }
-    if (changed && !restoring && (previous?.photos || route?.photos)) { state.query = $('search').value = ''; state.sort = $('sort').value = 'timeline'; state.offset = 0; state.items = []; state.total = 0; }
+    if (changed && !restoring && (previous?.photos || route?.photos || previousFavorites !== favorites)) { state.query = $('search').value = ''; state.sort = $('sort').value = 'timeline'; state.offset = 0; state.items = []; state.total = 0; }
   }
   const photos = !settings && (!route || !!route.photos);
   $('gallery-page').hidden = !photos;
   $('album-page').hidden = settings || !route || !!route.photos;
   $('settings-page').hidden = !settings;
-  $('back-gallery').textContent = returnFromSettings.startsWith('#albums') ? '返回相册' : '返回照片';
+  $('back-gallery').textContent = returnFromSettings === '#favorites' ? '返回收藏' : returnFromSettings.startsWith('#albums') ? '返回相册' : '返回照片';
   $('back-album').hidden = !route?.photos;
   $('settings-button').setAttribute('aria-pressed', String(settings));
   $('albums-nav').classList.toggle('selected', !!route);
-  for (const [id, selected] of [['mobile-photos', photos && !route], ['mobile-albums', !!route], ['mobile-settings', settings]]) $(id).classList.toggle('selected', selected);
+  $('favorites-nav').classList.toggle('selected', favorites);
+  for (const [id, selected] of [['mobile-photos', photos && !route && !favorites], ['mobile-albums', !!route], ['mobile-favorites', favorites], ['mobile-settings', settings]]) $(id).classList.toggle('selected', selected);
   document.body.classList.remove('menu-open');
   if (settings) window.scrollTo({top: 0});
   else if (state.routeKey === '#settings') window.scrollTo({top: galleryScroll});
   if (!photos && !settings) { state.request++; observer.disconnect(); imageQueue.length = 0; photoTimeline?.stop(); }
   photoTimeline?.visibility(photos);
+  syncSidebar();
   state.routeKey = location.hash;
   updateHeading(); renderGalleryState();
   if (changed && state.ready && !settings) Promise.all([refreshAlbums(), refreshPhotos(restoring)]);
@@ -539,6 +547,7 @@ function openRemove(source) {
   $('remove-dialog').showModal();
 }
 
+let legacyReturn;
 function showPhoto(index) {
   if (!state.items.length) return;
   state.selected = Math.max(0, Math.min(index, state.items.length - 1));
@@ -559,7 +568,8 @@ function showPhoto(index) {
   $('photo-position').textContent = `${state.offset + state.selected + 1} / ${state.total.toLocaleString()}`;
   $('photo-prev').disabled = state.selected === 0 && state.offset === 0;
   $('photo-next').disabled = state.selected === state.items.length - 1 && state.next === null;
-  if (!$('viewer').open) $('viewer').showModal();
+  if (!$('viewer').open) { legacyReturn = {scroll:window.scrollY,focus:document.activeElement}; $('viewer').showModal(); }
+  document.body.classList.add('viewer-open'); favoriteControl?.show(item);
 }
 
 async function stepPhoto(direction) {
@@ -570,21 +580,36 @@ async function stepPhoto(direction) {
   if (direction > 0 && state.next !== null) {
     state.offset = state.next;
     await refreshPhotos();
-    showPhoto(0);
+    if ($('viewer').open) showPhoto(0);
   } else if (direction < 0 && state.offset > 0) {
     state.offset = Math.max(0, state.offset - 60);
     await refreshPhotos();
-    showPhoto(state.items.length - 1);
+    if ($('viewer').open) showPhoto(state.items.length - 1);
   }
 }
 
 
+function syncSidebar() {
+  if (typeof window === 'undefined' || !window.matchMedia) return;
+  const mobile = window.matchMedia('(max-width:720px)').matches, opened = document.body.classList.contains('menu-open');
+  $('sidebar').inert = mobile && !opened;
+  $('menu').setAttribute('aria-expanded', String(opened));
+}
+function gridKeyboard(event) {
+  if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const card = event.target.closest('button[data-photo-id],button.album-card');
+  if (!card || card.classList.contains('timeline-photo')) return;
+  const cards = [...card.parentElement.children].filter(node => node.tagName === 'BUTTON'), index = cards.indexOf(card);
+  const columns = cards.filter(node => Math.abs(node.offsetTop - cards[0].offsetTop) < 2).length || 1;
+  const next = index + ({ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns}[event.key]);
+  event.preventDefault(); cards[next]?.focus();
+}
 $('all').onclick = () => selectScope(state.source);
 $('brand').onclick = (event) => { event.preventDefault(); selectScope(); };
 $('source-select').onchange = () => {
   if ($('source-select').value === '__settings') { $('source-select').value = state.source; openSettings(); }
   else if (state.albumRoute && location.hash !== '#settings') location.hash = AlbumRoutes.url({source: $('source-select').value, mode: state.albumRoute.mode});
-  else selectScope($('source-select').value);
+  else selectScope($('source-select').value, '', state.favorites ? 'favorites' : '');
 };
 $('settings-button').onclick = openSettings;
 $('connection').onclick = openSettings;
@@ -592,6 +617,7 @@ $('back-gallery').onclick = () => { location.hash = returnFromSettings; };
 $('albums-nav').onclick = $('mobile-albums').onclick = () => { location.hash = AlbumRoutes.url({source: state.source}); };
 $('mobile-photos').onclick = () => selectScope(state.source);
 $('mobile-settings').onclick = openSettings;
+$('favorites-nav').onclick = $('mobile-favorites').onclick = () => { location.hash = 'favorites'; };
 $('back-album').onclick = () => { location.hash = albumBrowser.returnRoute || AlbumRoutes.url({source: state.source}); };
 window.addEventListener('hashchange', renderPage);
 for (const id of ['add-source', 'add-first-source']) $(id).onclick = () => openSource();
@@ -673,28 +699,58 @@ $('confirm-remove').onclick = async () => {
   }
 };
 
-$('menu').onclick = () => document.body.classList.toggle('menu-open');
-document.querySelector('main').addEventListener('click', (event) => { if (!event.target.closest('#menu')) document.body.classList.remove('menu-open'); });
+$('menu').onclick = () => { document.body.classList.toggle('menu-open'); syncSidebar(); };
+$('shortcuts').onclick = () => $('shortcuts-dialog').showModal();
+$('close-shortcuts').onclick = () => $('shortcuts-dialog').close();
+window.matchMedia('(max-width:720px)').addEventListener('change', syncSidebar);
+document.querySelector('main').addEventListener('click', (event) => { if (!event.target.closest('#menu')) { document.body.classList.remove('menu-open'); syncSidebar(); } });
 $('refresh').onclick = () => refreshStatus(true);
 $('sort').onchange = () => { state.sort = $('sort').value; state.offset = 0; refreshPhotos(); };
 let debounce;
 $('search').oninput = () => { clearTimeout(debounce); debounce = setTimeout(() => { state.query = $('search').value.trim(); state.offset = 0; refreshPhotos(); }, 300); };
 $('previous').onclick = () => { state.offset = Math.max(0, state.offset - 60); refreshPhotos(); window.scrollTo({top: 0}); };
 $('next').onclick = () => { if (state.next !== null) { state.offset = state.next; refreshPhotos(); window.scrollTo({top: 0}); } };
+for (const id of ['grid','album-grid','album-direct-grid']) $(id).addEventListener('keydown', gridKeyboard);
 $('close').onclick = () => $('viewer').close();
-$('viewer').addEventListener('close', () => { albumBrowser?.closeViewer(); photoTimeline?.closeViewer(); if (state.galleryDirty) refreshStatus(); });
+$('viewer').addEventListener('close', () => {
+  favoriteControl?.close();
+  const managed = albumBrowser?.viewer || photoTimeline?.suspended;
+  albumBrowser?.closeViewer(); photoTimeline?.closeViewer(); document.body.classList.remove('viewer-open');
+  if (!managed && legacyReturn) { window.scrollTo({top:legacyReturn.scroll}); legacyReturn.focus?.focus({preventScroll:true}); }
+  if (state.favoriteDirty && state.favorites) { state.favoriteDirty = false; refreshPhotos(true); }
+  else if (state.galleryDirty) refreshStatus();
+});
 $('photo-prev').onclick = () => stepPhoto(-1);
 $('photo-next').onclick = () => stepPhoto(1);
-document.addEventListener('keydown', (event) => { if ($('viewer').open && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); stepPhoto(event.key === 'ArrowLeft' ? -1 : 1); } });
+function editableTarget(target) { return target?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(target?.tagName); }
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || editableTarget(event.target)) return;
+  if ($('viewer').open) {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); stepPhoto(event.key === 'ArrowLeft' ? -1 : 1); }
+    if (event.key.toLowerCase() === 'f' && !event.repeat) { event.preventDefault(); favoriteControl.toggle(); }
+    return;
+  }
+  if (document.querySelector('dialog[open]')) return;
+  if (event.key === 'Escape') { document.body.classList.remove('menu-open'); syncSidebar(); $('menu').focus(); }
+  else if (event.key === '/' && location.hash !== '#settings') { event.preventDefault(); (state.albumRoute && !state.albumRoute.photos ? $('album-search') : $('search')).focus(); }
+  else if (event.key === '?') { event.preventDefault(); $('shortcuts-dialog').showModal(); }
+});
 let touchStart;
-$('photo-container').addEventListener('touchstart', (event) => { touchStart = event.touches.length === 1 ? event.touches[0].clientX : null; }, {passive: true});
-$('photo-container').addEventListener('touchend', (event) => { if (touchStart !== null && event.changedTouches.length === 1) { const delta = event.changedTouches[0].clientX - touchStart; if (Math.abs(delta) > 60) stepPhoto(delta > 0 ? -1 : 1); } touchStart = null; }, {passive: true});
+$('photo-container').addEventListener('touchstart', event => { const point = event.touches[0]; touchStart = event.touches.length === 1 ? {x:point.clientX,y:point.clientY,time:Date.now()} : null; }, {passive:true});
+$('photo-container').addEventListener('touchcancel', () => { touchStart = null; }, {passive:true});
+$('photo-container').addEventListener('touchend', event => {
+  if (touchStart && event.changedTouches.length === 1 && !event.touches.length) {
+    const point = event.changedTouches[0], dx = point.clientX-touchStart.x, dy = point.clientY-touchStart.y;
+    if (Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5 && Date.now()-touchStart.time<1000) stepPhoto(dx>0?-1:1);
+  }
+  touchStart = null;
+}, {passive:true});
 photoTimeline = new LuzTimeline({
   grid: $('grid'), api,
   onResult(result) {
     state.items = result.items;
     state.total = result.total;
-    if (state.albumRoute?.photos) $('total').textContent = result.total.toLocaleString();
+    if (state.albumRoute?.photos || state.favorites) $('total').textContent = result.total.toLocaleString();
     state.loadingPhotos = false;
     state.photosError = null;
     $('summary').textContent = (state.query ? '找到 ' : '共 ') + result.total.toLocaleString() + ' 张照片 · 按日期从新到旧';
@@ -712,6 +768,23 @@ albumBrowser = new LuzAlbums({
   onError(error) {
     if (error.login) { const link = element('a', '登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target = '_top'; $('album-message').append(link); }
   },
+});
+function applyFavorite(result) {
+  for (const item of state.items) if (item.id === result.id) item.favorite = result.favorite;
+  for (const page of photoTimeline?.cache.values() || []) for (const item of page.items) if (item.id === result.id) item.favorite = result.favorite;
+  for (const item of albumBrowser?.preview?.items || []) if (item.id === result.id) item.favorite = result.favorite;
+  for (const card of document.querySelectorAll('[data-photo-id="' + result.id + '"]')) card.dataset.favorite = String(result.favorite);
+  const source = state.sources.find(item => item.id === result.source_id);
+  if (source) source.favorite_total = result.source_favorite_total;
+  state.favoritesRevision = result.favorites_revision;
+  updateHeading();
+  if (state.favorites) {
+    if ($('viewer').open) { state.favoriteDirty = true; photoTimeline?.changed('收藏已更新，关闭照片后刷新'); }
+    else { state.favoriteDirty = false; refreshPhotos(true); }
+  }
+}
+favoriteControl = new LuzFavorites({api,button:$('favorite-photo'),message:$('favorite-message'),onChange:applyFavorite,
+  onError(error) { if (error.login) { const link = element('a','登录 BuckyOS'); link.href = typeof error.login === 'string' ? error.login : '/login?redirect_url=' + encodeURIComponent(location.href); link.target='_top'; $('favorite-message').append(link); } }
 });
 renderPage();
 refreshStatus(true);

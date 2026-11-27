@@ -57,6 +57,8 @@ def seed_albums(library):
 
 class DemoHandler(Handler):
     def do_POST(self):
+        if self.path.startswith("/photo-album/api/favorites/"):
+            return super().do_POST()
         self.response(403, {'error': '相册演示只允许读取。'})
 
 

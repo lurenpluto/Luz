@@ -4,13 +4,14 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#20343b"><meta name="description" content="Luz · 记忆拾光，把光装进相框，珍藏自己的照片与回忆。">
 <title>Luz · 记忆拾光</title>
-<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.2.0-albums1">
+<link rel="icon" type="image/svg+xml" href="icon.svg?v=0.1.4"><link rel="stylesheet" href="style.css?v=0.3.0">
 </head>
 <body>
 <aside id="sidebar">
   <a id="brand" class="brand" href="./" aria-label="Luz · 记忆拾光，返回全部照片"><img src="icon.svg?v=0.1.4" alt="" width="44" height="44"><span>Luz<small>记忆拾光</small></span></a>
   <button id="all" class="nav-all selected"><span>▦</span> 照片 <span id="sidebar-count" class="count">—</span></button>
   <button id="albums-nav" class="nav-albums"><span>▱</span> 相册</button>
+  <button id="favorites-nav" class="nav-albums"><span>☆</span> 收藏 <span id="favorite-count" class="count">—</span></button>
   <div class="sidebar-label">照片来源</div>
   <nav id="albums" aria-label="照片来源"></nav>
   <div class="sidebar-footer"><span class="read-only">只读相册</span><p>照片留在原来的位置<br>浏览不会修改原文件</p></div>
@@ -19,7 +20,7 @@
   <header>
     <button id="menu" class="icon-button" aria-label="展开或收起相册">☰</button>
     <label class="source-selector"><span class="sr-only">照片来源</span><select id="source-select" aria-label="照片来源"><option value="">全部照片来源</option></select></label>
-    <div class="header-right"><button id="connection" class="connection" title="管理照片来源">连接相册中</button><button id="refresh" class="icon-button" aria-label="刷新页面">↻</button><button id="settings-button" class="settings-button" aria-label="设置" aria-pressed="false">⚙ <span>设置</span></button></div>
+    <div class="header-right"><button id="connection" class="connection" title="管理照片来源">连接相册中</button><button id="refresh" class="icon-button" aria-label="刷新页面">↻</button><button id="shortcuts" class="icon-button" aria-label="键盘操作说明" title="键盘操作（?）">?</button><button id="settings-button" class="settings-button" aria-label="设置" aria-pressed="false">⚙ <span>设置</span></button></div>
   </header>
   <div id="gallery-page">
     <button id="back-album" class="back-button" hidden>‹ 返回相册</button>
@@ -58,7 +59,7 @@
     <p class="settings-footnote">移除来源只会移除 Luz 中的关联、索引和预览缓存，原照片始终留在你的磁盘上。</p>
   </section>
 </main>
-<nav id="mobile-nav" aria-label="主要导航"><button id="mobile-photos"><b>▦</b>照片</button><button id="mobile-albums"><b>▱</b>相册</button><button id="mobile-settings"><b>⚙</b>设置</button></nav>
+<nav id="mobile-nav" aria-label="主要导航"><button id="mobile-photos"><b>▦</b>照片</button><button id="mobile-albums"><b>▱</b>相册</button><button id="mobile-favorites"><b>☆</b>收藏</button><button id="mobile-settings"><b>⚙</b>设置</button></nav>
 <dialog id="source-dialog" class="form-dialog" aria-labelledby="source-dialog-title">
   <form id="source-form"><fieldset id="source-fields">
     <p class="eyebrow">LUZ / 照片来源</p><h2 id="source-dialog-title">添加照片来源</h2><p id="source-host" class="muted"></p>
@@ -83,9 +84,11 @@
   <div class="dialog-actions"><button id="cancel-remove" type="button">取消</button><button id="confirm-remove" type="button" class="danger">移除来源</button></div>
 </dialog>
 <dialog id="month-dialog" class="form-dialog month-dialog" aria-labelledby="month-title"><div class="month-dialog-heading"><h2 id="month-title">跳转到一段时光</h2><button id="close-month" class="icon-button" aria-label="关闭年月选择">✕</button></div><p class="muted">只显示当前来源与搜索范围内的月份</p><div id="month-options"></div></dialog>
-<dialog id="viewer" aria-label="查看照片"><div class="viewer-header"><div><strong id="photo-name"></strong><span id="photo-detail"></span></div><div class="viewer-actions"><a id="original" target="_blank" rel="noopener">打开原图</a><button id="close" class="icon-button" aria-label="关闭照片">✕</button></div></div><div class="viewer-stage"><button id="photo-prev" class="viewer-nav" aria-label="上一张照片">‹</button><div id="photo-container"><p id="photo-loading">正在读取照片…</p><img id="photo" alt=""></div><button id="photo-next" class="viewer-nav" aria-label="下一张照片">›</button></div><div id="photo-position" class="viewer-position"></div></dialog>
-<script src="timeline.js?v=0.2.0-timeline1"></script>
-<script src="albums.js?v=0.2.0-albums1"></script>
-<script src="app.js?v=0.2.0-albums1"></script>
+<dialog id="viewer" aria-label="查看照片"><div class="viewer-header"><div><strong id="photo-name"></strong><span id="photo-detail"></span></div><div class="viewer-actions"><button id="favorite-photo" aria-pressed="false" aria-label="收藏照片" title="收藏或取消收藏（F）">☆ 收藏</button><a id="original" target="_blank" rel="noopener">打开原图</a><button id="close" class="icon-button" aria-label="关闭照片">✕</button></div></div><div class="viewer-stage"><button id="photo-prev" class="viewer-nav" aria-label="上一张照片">‹</button><div id="photo-container"><p id="photo-loading">正在读取照片…</p><img id="photo" alt=""></div><button id="photo-next" class="viewer-nav" aria-label="下一张照片">›</button></div><div id="favorite-message" class="viewer-feedback" role="status" aria-live="polite"></div><div id="photo-position" class="viewer-position"></div></dialog>
+<dialog id="shortcuts-dialog" class="form-dialog" aria-labelledby="shortcuts-title"><div class="month-dialog-heading"><h2 id="shortcuts-title">慢慢看，轻松逛</h2><button id="close-shortcuts" class="icon-button" aria-label="关闭键盘说明">✕</button></div><dl class="shortcuts-list"><dt>方向键</dt><dd>在照片或相册卡片之间移动；大图中左右切换</dd><dt>Enter / 空格</dt><dd>打开当前卡片或操作按钮</dd><dt>F</dt><dd>在大图中收藏或取消收藏</dd><dt>/</dt><dd>进入当前页面的搜索框</dd><dt>Esc</dt><dd>关闭大图、弹窗或手机侧栏</dd><dt>?</dt><dd>打开这份键盘说明</dd></dl><p class="muted">手机大图可左右轻扫切换。收藏只保存在 Luz 中。</p></dialog>
+<script src="favorites.js?v=0.3.0"></script>
+<script src="timeline.js?v=0.3.0"></script>
+<script src="albums.js?v=0.3.0"></script>
+<script src="app.js?v=0.3.0"></script>
 </body>
 </html>

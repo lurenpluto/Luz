@@ -52,7 +52,7 @@ const TimelineLayout = (() => {
 class LuzTimeline {
   constructor({grid, api, onResult, onError, onOpen}) {
     Object.assign(this, {grid, api, onResult, onError, onOpen});
-    this.active = false; this.generation = 0; this.cache = new Map(); this.mounted = new Map(); this.flights = new Map();
+    this.active = false; this.focusIndex = 0; this.focusRequest = 0; this.generation = 0; this.cache = new Map(); this.mounted = new Map(); this.flights = new Map();
     this.imageQueue = []; this.images = new Set(); this.visible = true; this.suspended = false;
     this.imageObserver = new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) { this.imageObserver.unobserve(entry.target); this.imageQueue.push(entry.target); }
@@ -66,6 +66,10 @@ class LuzTimeline {
     this.resize = new ResizeObserver(() => this.reflow()); this.resize.observe(grid);
     document.getElementById('apply-timeline-update').onclick = () => this.start(this.scope, true);
     document.getElementById('month-jump').onclick = () => document.getElementById('month-dialog').showModal();
+    grid.addEventListener('keydown', event => {
+      const card = event.target.closest('.timeline-photo');
+      if (card && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) { event.preventDefault(); this.navigateFocus(Number(card.dataset.index), event.key); }
+    });
     document.getElementById('close-month').onclick = () => document.getElementById('month-dialog').close();
   }
   node(tag, text = '', className = '') {
@@ -100,8 +104,14 @@ class LuzTimeline {
     if (anchor) params.set('anchor', anchor.id);
     const calendarPromise = this.api('timeline?' + new URLSearchParams(scope), undefined, this.controller.signal).catch(error => ({error}));
     try {
-      const result = await this.api('photos?' + params, undefined, this.controller.signal);
+      let result = await this.api('photos?' + params, undefined, this.controller.signal);
       if (generation !== this.generation) return;
+      const fallbackIndex = anchor && result.anchor_offset === null && result.total ? Math.min(anchor.index, result.total-1) : null;
+      if (fallbackIndex !== null && Math.floor(fallbackIndex/60)*60 !== result.offset) {
+        result = await this.api('photos?' + new URLSearchParams({...scope,sort:'timeline',offset:Math.floor(fallbackIndex/60)*60,revision:result.revision}),undefined,this.controller.signal);
+        if (generation !== this.generation) return;
+      }
+      this.focusIndex = anchor ? result.anchor_offset ?? fallbackIndex ?? 0 : 0;
       this.total = result.total; this.revision = result.revision;
       const estimate = Math.ceil(60 / Math.max(1, this.width / (this.width < 600 ? 170 : 245))) * (this.width < 600 ? 138 : 202);
       this.heights = Array(Math.ceil(this.total / 60)).fill(estimate);
@@ -110,6 +120,7 @@ class LuzTimeline {
       this.put(page, result, false);
       this.onResult(result);
       if (anchor && result.anchor_offset !== null) this.scrollToIndex(result.anchor_offset, anchor.delta);
+      else if (fallbackIndex !== null) this.scrollToIndex(fallbackIndex, anchor.delta);
       else this.schedule();
       const calendar = await calendarPromise;
       if (generation !== this.generation) return;
@@ -220,6 +231,9 @@ class LuzTimeline {
       const row = current.layout.rows.find(row => this.positions[page] + row.top + row.height > y + 80);
       this.highlightMonth((row?.date || current.items[0]?.photo_date || '').slice(0, 7));
     }
+    const cards = [...this.grid.querySelectorAll('.timeline-photo')];
+    if (cards.length && !cards.some(card => Number(card.dataset.index) === this.focusIndex)) this.focusIndex = Number(cards[0].dataset.index);
+    for (const card of cards) card.tabIndex = Number(card.dataset.index) === this.focusIndex ? 0 : -1;
     this.trim(); this.loadImages();
     this.grid.dataset.cachedPhotos = [...this.cache.values()].reduce((sum, page) => sum + page.items.length, 0);
   }
@@ -232,8 +246,10 @@ class LuzTimeline {
       }
       for (const cell of row.cells) {
         const item = data.items[cell.index], card = this.node('button', '', 'timeline-photo');
-        card.dataset.photoId = item.id; card.dataset.index = page * 60 + cell.index;
+        card.dataset.photoId = item.id; card.dataset.favorite = String(!!item.favorite); card.dataset.index = page * 60 + cell.index;
         card.setAttribute('aria-label', item.photo_date + ' · ' + item.name);
+        card.tabIndex = page*60+cell.index === this.focusIndex ? 0 : -1;
+        card.onfocus = () => { this.focusIndex = Number(card.dataset.index); for (const other of this.grid.querySelectorAll('.timeline-photo')) other.tabIndex = other === card ? 0 : -1; };
         card.title = item.name + ' · ' + item.photo_date;
         Object.assign(card.style, {top: row.top + 'px', left: cell.left + 'px', width: cell.width + 'px', height: row.height + 'px'});
         const image = document.createElement('img'); image.alt = ''; image.decoding = 'async'; image.dataset.src = '/photo-album/thumb/' + item.id;
@@ -241,6 +257,32 @@ class LuzTimeline {
         node.append(card); this.imageObserver.observe(image);
       }
     }
+  }
+  async navigateFocus(index, key) {
+    const request = ++this.focusRequest, generation = this.generation;
+    let target = index + (key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0);
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      let page = Math.floor(index/60), data = await this.get(page);
+      if (!data) return;
+      let rows = data.layout.rows.filter(row => row.type === 'photos');
+      const rowIndex = rows.findIndex(row => row.cells.some(cell => cell.index === index%60));
+      const cell = rows[rowIndex]?.cells.find(cell => cell.index === index%60);
+      if (!cell) return;
+      const direction = key === 'ArrowUp' ? -1 : 1, center = cell.left + cell.width/2;
+      let row = rows[rowIndex + direction];
+      if (!row) {
+        page += direction; data = await this.get(page); if (!data) return;
+        rows = data.layout.rows.filter(row => row.type === 'photos'); row = direction < 0 ? rows.at(-1) : rows[0];
+      }
+      if (!row) return;
+      const nearest = row.cells.reduce((a,b) => Math.abs(a.left+a.width/2-center) <= Math.abs(b.left+b.width/2-center) ? a : b);
+      target = page*60 + nearest.index;
+    }
+    if (target < 0 || target >= this.total) return;
+    const data = await this.get(Math.floor(target/60));
+    if (!data || generation !== this.generation || request !== this.focusRequest || !this.visible) return;
+    this.focusIndex = target; this.scrollToIndex(target, Math.min(180, window.innerHeight/3)); this.render();
+    this.grid.querySelector('[data-index="' + target + '"]')?.focus({preventScroll:true});
   }
   loadImages() {
     while (this.images.size < 4 && this.imageQueue.length) {

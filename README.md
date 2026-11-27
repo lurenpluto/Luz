@@ -2,7 +2,7 @@
 
 把光装进相框。Luz 是运行在 BuckyOS 上的个人只读照片相册：原照片留在磁盘原位置，后台建立索引，浏览时按需生成预览。
 
-源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.2.0**，支持多个照片目录与来源管理设置页。
+源码独立维护于 [lurenpluto/Luz](https://github.com/lurenpluto/Luz)，无需克隆或构建 BuckyOS 源码。当前版本为 **0.3.0**，支持多来源、日期时间轴、目录相册与合集，以及独立收藏页。
 
 ## 当前功能
 
@@ -17,6 +17,8 @@
 - 索引 JPEG、PNG、WebP、GIF、BMP、TIFF、HEIC/HEIF、AVIF；实际预览格式取决于 FFmpeg 解码能力。
 - 缩略图 480px、大图预览 1920px，最多两个并发转换任务，预览缓存上限约 2 GiB。
 - 每 30 分钟扫描更新，不计算整个照片库的内容哈希，不跟随 symlink/junction。
+- 收藏只写入 Luz 自身数据库，支持跨设备读取、取消收藏、来源与日期筛选；不改原图或 EXIF。
+- 照片支持方向键移动、Enter 打开、Esc 返回、F 收藏、/ 搜索、? 查看快捷键；手机支持四栏导航与大图横滑切换。
 - 原图支持 Range/ETag；照片、目录和 API 要求相册 owner 的 BuckyOS 会话。
 - 手机或其他电脑通过同一 Zone 地址浏览，Windows 宿主机需保持开机、已登录且磁盘可用。
 
@@ -128,19 +130,26 @@ $buckyosCli = Join-Path $env:BUCKYOS_ROOT 'bin\buckyos.cmd'
 
 从其他源码目录复制来的 `dapp_dist/` 含有旧路径的构建归属记录，CLI 会拒绝覆盖。请先将旧产物备份到 `.local/`，再重新构建；无需修改应用源码或构建归属记录。
 
-产物为 `dapp_dist/photo-album-0.2.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
+产物为 `dapp_dist/photo-album-0.3.0.pikg`。打包仅使用本仓库的 `dapp_meta/` 和 `web/`，不需要 BuckyOS 源码。
 
-仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.2.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
+仓库保留已有应用身份 `did:bns:photo-album.lurenpluto-x`、包名 `photo-album`，版本更新为 0.3.0，以便升级现有 Luz。维护者 DID 是应用发布元数据，不是运行时登录凭据；创建另一应用时，应通过当前 CLI 规则配置自己的身份。GitHub 仓库改名不会自动改变应用身份。
 
 安装到目标 Zone：
 
 ```powershell
 New-Item -ItemType Directory -Force ./.local | Out-Null
-& $buckyosCli app fetch ./dapp_dist/photo-album-0.2.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
-& $buckyosCli --yes app install ./dapp_dist/photo-album-0.2.0.pikg --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli app fetch ./dapp_dist/photo-album-0.3.0.pikg --owner 'your-owner' --plan ./.local/install-plan.json --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.3.0.pikg --plan ./.local/install-plan.json --policy local-developer
 ```
 
-根据目标 Zone 的安装策略确认实际计划。升级前重新生成计划，不复用旧包的计划。安装后从 BuckyOS 应用列表打开 Luz，或访问 `https://photo-album.<zone>/`。
+以上 `--plan` 是首次安装流程。升级已有应用时不传 fresh-install 计划，直接预检和安装新包：
+
+```powershell
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.3.0.pikg --dry-run --policy local-developer
+& $buckyosCli --yes app install ./dapp_dist/photo-album-0.3.0.pikg --policy local-developer
+```
+
+根据目标 Zone 的安装策略确认实际升级范围。安装后从 BuckyOS 应用列表打开 Luz，或访问 `https://photo-album.<zone>/`。
 
 ### 停止与卸载
 
@@ -148,7 +157,7 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 
 ## 从 0.1.4 升级
 
-升级需同步更新宿主后台和静态 Web App：先停止原后台，通过安装器复制 `server.py`、`library.py`、`metadata.py`、`run_service.py` 与 Web 文件，再安装新的 PIKG。两部分需使用同一版本；本仓库的构建与测试不会自动执行这些安装操作。
+升级需同步更新宿主后台和静态 Web App：先停止原后台，通过安装器复制 `server.py`、`library.py`、`metadata.py`、`album_catalog.py`、`run_service.py` 与全部 Web 文件，再安装新的 PIKG。两部分需使用同一版本；本仓库的构建与测试不会自动执行这些安装操作。
 
 首次读取旧索引时，在同一数据目录生成 `library-v1-backup.sqlite`，随后以事务迁移来源、照片和文件夹表。旧目录成为“我的照片”，照片 ID 与已生成的预览继续可用，原图不搬动。迁移需要额外空间保存索引备份和新增数据库索引；备份不包含原照片。
 
@@ -160,6 +169,12 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 
 元数据待处理状态保存在 SQLite，重启可继续；未变化且已成功的照片不重复探测。目录离线保留队列，重连后检查更新继续处理；坏图、超时或缺少 FFprobe 会保留可用日期与未知尺寸，不阻塞其他照片。FFprobe 缺失时补齐现有工具包并重启后台，再检查更新。
 
+## 收藏与交互
+
+收藏保存在 Luz 数据目录的 `library.sqlite`，沿用 owner 登录鉴权，不写照片目录。移除来源或扫描确认照片删除时同步移除关联收藏；磁盘暂时离线不会清除。文件路径变化视为新照片，收藏不会自动跟随移动。当前仅支持相册 owner，共享同一账号的设备会看到相同收藏。
+
+0.3.0 使用 schema 4；从 schema 3 升级前生成 `library-v3-backup.sqlite`。从 v1/v2 直接升级保留对应旧版备份。回滚应停止后台并恢复升级前代码和数据库，不能让旧代码打开新版数据库。升级前额外备份运行目录的代码、配置与数据库；原图和可再生预览缓存无需复制。收藏 API、失败处理、键盘与性能复现见 [收藏与体验验收](docs/favorites.md)。
+
 ## 测试
 
 测试使用临时图片和模拟身份服务，不连接真实照片库、不使用 owner 登录凭据。FFmpeg 与 gateway 需要真实可执行文件：
@@ -167,11 +182,12 @@ New-Item -ItemType Directory -Force ./.local | Out-Null
 ```powershell
 $env:PHOTO_TEST_FFMPEG = Join-Path $env:BUCKYOS_ROOT 'tools\store\ext-core\conda\Library\bin\ffmpeg.exe'
 $env:PHOTO_TEST_GATEWAY = Join-Path $env:BUCKYOS_ROOT 'bin\cyfs-gateway\cyfs_gateway.exe'
-python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums
+python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums test_favorites
 node --check web/app.js
 node --check web/timeline.js
 node --check web/albums.js
-node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs
+node --check web/favorites.js
+node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs test_favorites.mjs
 ```
 
 未指定环境变量时，测试尝试从 PATH 查找 `ffmpeg` 和 `cyfs_gateway`。缺少工具会跳过相应用例；跳过不代表验证通过。测试临时 HTTP 服务需要本机 loopback 监听权限。

@@ -173,6 +173,7 @@ main{max-width:1800px}
 @media(prefers-reduced-motion:reduce){.scan-progress span,.loading-orbit{animation:none}.scan-progress span{width:100%;background:#b9cbcd}}
 
 html{scrollbar-gutter:stable}
+html:has(#viewer[open]){scrollbar-gutter:auto}
 body.viewer-open{overflow:hidden}
 body.has-timeline{background:#fff}
 body.has-timeline main{padding-right:130px}
@@ -268,4 +269,34 @@ body.has-timeline main{padding-right:130px}
  #mobile-nav b{font-size:1.1rem;font-weight:400}#mobile-nav button.selected{background:#edf3e7;color:#365c39}
  .month-jump{bottom:calc(82px + env(safe-area-inset-bottom))}
  .form-dialog{z-index:20}
+}
+
+[data-photo-id]:not(.timeline-photo){position:relative}
+[data-photo-id][data-favorite=true]::after{content:'★';position:absolute;top:8px;right:8px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#263b43cc;color:#ffd691;font-size:17px;pointer-events:none;text-shadow:0 1px 3px #23333b60}
+#favorite-photo{background:#263640;border-color:#52616b;color:#f2f5f4;min-height:44px;white-space:nowrap}
+#favorite-photo[aria-pressed=true]{color:#ffdaa0;border-color:#b08b55;background:#483d2c}
+#favorite-photo:disabled{opacity:.65}
+#viewer[open]{display:flex;flex-direction:column;overflow:hidden}
+.viewer-header{height:auto;min-height:84px;flex-shrink:0}
+.viewer-header>div:first-child{min-width:0}
+.viewer-stage{height:auto;flex:1;min-height:0}
+.viewer-position{height:38px;min-height:38px;flex-shrink:0;padding-bottom:env(safe-area-inset-bottom)}
+.viewer-feedback{min-height:24px;flex-shrink:0;color:#dec393;text-align:center;font-size:.8rem;padding:4px 16px;line-height:1.6;overflow-wrap:anywhere}
+.viewer-feedback button,.viewer-feedback a{font-size:.8rem;margin-left:8px;padding:3px 10px;color:inherit;background:transparent}
+.viewer-nav,.viewer-actions .icon-button{min-width:44px;min-height:44px}
+.shortcuts-list{display:grid;grid-template-columns:100px minmax(0,1fr);gap:16px;font-size:.9rem;line-height:1.7}
+.shortcuts-list dt{font-weight:650}.shortcuts-list dd{margin:0;color:var(--muted)}
+@media(max-width:720px){
+ #shortcuts{display:none}
+ #mobile-nav{gap:6px;padding-left:8px;padding-right:8px}
+ #mobile-nav button{flex:1;min-width:0;min-height:48px}
+ .viewer-header{flex-wrap:wrap;gap:10px;padding:calc(12px + env(safe-area-inset-top)) 12px 8px;min-height:0}
+ .viewer-header>div:first-child{width:100%}
+ .viewer-header span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px}
+ .viewer-actions{width:100%;justify-content:flex-end;gap:8px}
+ .viewer-actions a{min-height:44px;display:flex;align-items:center}
+ .viewer-stage{padding:0 4px;gap:2px}
+ .viewer-feedback{font-size:.75rem}
+ .album-modes button,.breadcrumb button,#album-direct-actions button{min-height:44px}
+ .shortcuts-list{grid-template-columns:80px minmax(0,1fr);gap:12px;font-size:.8rem}
 }

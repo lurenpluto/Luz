@@ -76,7 +76,7 @@ class AlbumServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Luz/0.2"
+    server_version = "Luz/0.3"
 
     def log_message(self, format, *args):
         pass
@@ -129,7 +129,7 @@ class Handler(BaseHTTPRequestHandler):
             if not target.path.startswith(BASE):
                 return self.response(404, {"error": "Not found"})
             path = target.path[len(BASE):]
-            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "timeline.js": "timeline.js", "albums.js": "albums.js", "style.css": "style.css", "icon.svg": "icon.svg"}
+            static = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "timeline.js": "timeline.js", "albums.js": "albums.js", "favorites.js": "favorites.js", "style.css": "style.css", "icon.svg": "icon.svg"}
             if path in static:
                 file = WEB / static[path]
                 content_type = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}[file.suffix]
@@ -147,10 +147,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.response(200, library.album_view(value("source"), value("parent")[:2048] if "parent" in params else None,
                     value("mode", "events"), value("q")[:200], max(0, min(int(value("offset", "0")), 10_000_000)), value("revision")))
             if path == "api/timeline":
-                return self.response(200, library.timeline(value("album")[:2048], value("q")[:200], value("source"), value("year"), value("direct") == "1"))
+                return self.response(200, library.timeline(value("album")[:2048], value("q")[:200], value("source"), value("year"), value("direct") == "1", value("favorites") == "1"))
             if path == "api/photos":
                 offset = max(0, min(int(value("offset", "0")), 10_000_000))
-                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source"), value("year"), value("month"), value("revision"), value("anchor"), value("direct") == "1"))
+                return self.response(200, library.photos(value("album")[:2048], value("q")[:200], offset, value("sort", "name"), value("source"), value("year"), value("month"), value("revision"), value("anchor"), value("direct") == "1", value("favorites") == "1"))
+            favorite = re.fullmatch(r"api/favorites/([0-9a-f]{32})", path)
+            if favorite:
+                return self.response(200, library.favorite(favorite[1]))
             match = re.fullmatch(r"(thumb|preview|original)/([0-9a-f]{32})", path)
             if match:
                 kind, ident = match.groups()
@@ -222,7 +225,8 @@ class Handler(BaseHTTPRequestHandler):
             if host.hostname not in self.server.hosts:
                 return self.response(403, {"error": "Unknown host"})
             path = urlsplit(self.path).path
-            if path != BASE + "api/sources" and not re.fullmatch(re.escape(BASE) + r"api/sources/[0-9a-f]{32}/(rename|scan|remove)", path):
+            favorite = re.fullmatch(re.escape(BASE) + r"api/favorites/([0-9a-f]{32})", path)
+            if not favorite and path != BASE + "api/sources" and not re.fullmatch(re.escape(BASE) + r"api/sources/[0-9a-f]{32}/(rename|scan|remove)", path):
                 return self.read_only()
             if not self.authorized():
                 return self.login_required(host.hostname)
@@ -230,11 +234,11 @@ class Handler(BaseHTTPRequestHandler):
             if origin:
                 parsed = urlsplit(origin)
                 if parsed.scheme != ("http" if host.hostname in ("127.0.0.1", "localhost") else "https") or parsed.netloc != host.netloc:
-                    return self.response(403, {"error": "请从 Luz 页面管理照片来源。"})
+                    return self.response(403, {"error": "请从 Luz 页面执行此操作。"})
             elif not self.headers.get("Authorization", "").startswith("Bearer "):
                 return self.response(403, {"error": "缺少请求来源。"})
             if self.headers.get("Sec-Fetch-Site") == "cross-site":
-                return self.response(403, {"error": "请从 Luz 页面管理照片来源。"})
+                return self.response(403, {"error": "请从 Luz 页面执行此操作。"})
             if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
                 return self.response(415, {"error": "请求需要使用 JSON。"})
             length = int(self.headers.get("Content-Length", "0"))
@@ -244,6 +248,10 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise SourceError("请求内容格式无效。")
             library = self.server.library
+            if favorite:
+                if set(payload) != {"favorite"} or type(payload["favorite"]) is not bool:
+                    raise SourceError("请提供有效的收藏状态。")
+                return self.response(200, library.favorite(favorite[1], payload["favorite"]))
             if path == BASE + "api/sources":
                 if set(payload) - {"path", "name", "recursive"}:
                     raise SourceError("来源配置包含未知字段。")

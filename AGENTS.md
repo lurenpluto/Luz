@@ -1,11 +1,12 @@
 # Luz 开发约定
 
 - Luz 是独立仓库。BuckyOS 是运行时平台和联调对象；不依赖同级 BuckyOS 源码，不修改已安装系统或用户照片来完成普通开发任务。
-- 当前版本是 0.2.0，包含设置页与多照片来源。保留原图位置，不增加写入、移动或删除原图的接口。
+- 当前版本是 0.3.0，包含多来源、时间轴、相册合集与收藏。保留原图位置，不增加写入、移动或删除原图的接口。
 - 来源、索引、扫描与缓存逻辑在 `library.py`，日期规则和 FFprobe 探测在 `metadata.py`，HTTP/鉴权在 `server.py`；旧单来源 SQLite 首次启动时自动备份并迁移，保留照片 ID。移除最后一个来源后不得根据旧启动参数自动重新添加。
-- 时间与尺寸索引为 schema 3；现有 v2 索引迁移前备份，保留照片 ID。文件发现与单工作线程元数据处理分开，HTTP 查询不得同步读取 EXIF；队列状态持久化，原图只读。字段和年月查询约定见 `docs/metadata-index.md`。
+- 当前索引为 schema 4（含收藏表），时间与尺寸字段沿用 schema 3；现有 v2 索引迁移前备份，保留照片 ID。文件发现与单工作线程元数据处理分开，HTTP 查询不得同步读取 EXIF；队列状态持久化，原图只读。字段和年月查询约定见 `docs/metadata-index.md`。
 - 照片时间轴在 `web/timeline.js`，默认从新到旧；最多保留 12 页数据、6 个页面块，图片并发为 4。索引 revision 改变时不得拼接新旧分页，更新后按照片 ID 定位。接口和性能复现见 `docs/photo-timeline.md`。
 - 相册目录层级在 `album_catalog.py`，页面在 `web/albums.js`；只读现有索引，默认折叠明确年份目录，保留事件合集与根目录/年份散片。分页按 revision 固定，照片 direct 筛选必须包含 source；约定与复现见 `docs/albums.md`。
+- 收藏只保存到 Luz SQLite 的 `favorites` 表，以照片 ID 关联；原图、目录与 EXIF 不写入。收藏版本与照片索引版本分开，分页必须校验对应版本。前端在 `web/favorites.js`，失败不得显示为已保存；约定见 `docs/favorites.md`。
 - Web 源码在 `web/`，Python 后台与 Windows 启动/安装脚本在根目录，AppDoc/PIKG 输入在 `dapp_meta/`。保持脚本相对路径可独立工作。
 - `dapp_meta/app.json` 是应用身份与发行版本的依据。发布时同步 `pyproject.toml` 与 `dapp_meta/pikg.json`；资源查询参数仅在对应资源变化时更新。Git 仓库名 Luz 不改变现有 `photo-album` 包名、DID 或路由。
 - Python 3.12+，仅标准库；前端无包依赖。新增依赖先确认。GitHub Git 源码依赖显式指定 `main` 分支。
@@ -18,11 +19,12 @@
 在仓库根目录执行：
 
 ```powershell
-python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums
+python -m unittest -v test_server test_gateway test_sources test_container test_metadata test_timeline test_albums test_favorites
 node --check web/app.js
 node --check web/timeline.js
 node --check web/albums.js
-node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs
+node --check web/favorites.js
+node --test test_session.mjs test_source_ui.mjs test_timeline.mjs test_albums.mjs test_favorites.mjs
 buckyos pikg build ./dapp_meta
 buckyos pikg pack ./dapp_dist
 ```

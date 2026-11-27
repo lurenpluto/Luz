@@ -82,7 +82,7 @@ GET /photo-album/api/timeline?source=<source_id>
 
 ## 迁移、交付与验证
 
-SQLite schema 从 2 升至 3。迁移前保留 `library-v2-backup.sqlite`，照片 ID、来源和缓存键不变；已有照片先得到修改时间形成的可查询日期，后台再补齐。旧单来源 schema 1 继续使用已有的 v1 备份与迁移入口，随后补充 schema 3。升级后不要用旧后台直接打开新索引，回滚应停止服务并使用升级前备份。
+时间与尺寸索引曾将 SQLite schema 从 2 升至 3；当前 schema 4 额外保存收藏（见 [收藏](favorites.md)），日期字段规则不变。迁移前保留 `library-v2-backup.sqlite`，照片 ID、来源和缓存键不变；已有照片先得到修改时间形成的可查询日期，后台再补齐。旧单来源 schema 1 继续使用已有的 v1 备份与迁移入口，随后补充 schema 3。升级后不要用旧后台直接打开新索引，回滚应停止服务并使用升级前备份。
 
 新增的 `metadata.py` 已加入 Windows 安装器与容器试验包的复制清单。正式运行方式仍为 native，本轮未安装或重启已运行的 Luz，也没有构建新的发行 PIKG。
 

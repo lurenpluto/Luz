@@ -77,3 +77,31 @@ test('closing a viewer during a page request cannot reopen it when the request f
   fake.viewerRequest++;resolve({items:[photo(60)]});
   assert.equal(await promise,false);assert.equal(opened,false);assert.equal(fake.viewerBusy,false);
 });
+
+test('keyboard navigation crosses pages and selects the nearest column',async()=>{
+  context.window={innerHeight:900};let focused;
+  const cell=(index,left)=>({index,left,width:100});
+  const pages=[{layout:{rows:[{type:'photos',cells:[cell(58,0),cell(59,110)]}]}},{layout:{rows:[{type:'photos',cells:[cell(0,0),cell(1,110)]}]}}];
+  const fake={total:62,focusRequest:0,generation:1,visible:true,get:async n=>pages[n],scrollToIndex(){},render(){},grid:{querySelector:s=>({focus:()=>focused=s})}};
+  await LuzTimeline.prototype.navigateFocus.call(fake,59,'ArrowRight');assert.equal(fake.focusIndex,60);assert.match(focused,/60/);
+  await LuzTimeline.prototype.navigateFocus.call(fake,59,'ArrowDown');assert.equal(fake.focusIndex,61);
+  await LuzTimeline.prototype.navigateFocus.call(fake,60,'ArrowUp');assert.equal(fake.focusIndex,58);
+  await LuzTimeline.prototype.navigateFocus.call(fake,61,'ArrowRight');assert.equal(fake.focusIndex,58);
+});
+test('late keyboard request cannot move focus after a route change',async()=>{
+  let resolve,moved=false;context.window={innerHeight:900};
+  const fake={total:120,focusRequest:0,generation:1,visible:true,get:()=>new Promise(done=>resolve=done),scrollToIndex:()=>moved=true,render(){}};
+  const flight=LuzTimeline.prototype.navigateFocus.call(fake,59,'ArrowRight');fake.generation++;resolve({});await flight;assert.equal(moved,false);
+});
+
+test('removing the favorite anchor restores a neighboring photo instead of the first page',async()=>{
+  const classes={add(){},remove(){}};
+  context.AbortController=AbortController;context.URLSearchParams=URLSearchParams;
+  context.document={body:{classList:classes}};context.window={scrollTo(){throw Error('must preserve position')}};
+  const paths=[],restored=[];
+  const fake={active:true,visible:true,generation:0,anchor:()=>({id:'removed',index:151,delta:100}),stop(){this.generation++},grid:{clientWidth:800,replaceChildren(){},classList:classes},
+    api:async path=>{paths.push(path);return path.startsWith('timeline')?{items:[],revision:'new'}:{items:[],total:180,offset:path.includes('offset=120')?120:0,anchor_offset:null,revision:'new'}},
+    put(){},onResult(){},scrollToIndex:(index,delta)=>restored.push([index,delta]),renderCalendar(){},schedule(){},onError(error){throw error}};
+  await LuzTimeline.prototype.start.call(fake,{favorites:'1'},true);
+  assert.deepEqual(restored,[[151,100]]);assert.equal(fake.focusIndex,151);assert.ok(paths.some(path=>path.includes('offset=120')&&path.includes('revision=new')));
+});

@@ -100,6 +100,8 @@ class FixtureHandler(Handler):
             print(json.dumps({'path': self.path, 'ms': round((time.perf_counter()-start)*1000, 2)}), flush=True)
 
     def do_POST(self):
+        if self.path.startswith('/photo-album/api/favorites/'):
+            return super().do_POST()
         if self.path == '/__fixture__/reindex':
             with self.server.library.db() as db:
                 db.execute("UPDATE photos SET timeline_at='2026-11-27T12:00:00',photo_date='2026-11-27' WHERE id IN (SELECT id FROM photos ORDER BY id DESC LIMIT 10)")

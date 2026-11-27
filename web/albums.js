@@ -145,7 +145,7 @@ class LuzAlbums {
       this.preview = result; this.$('album-direct-grid').replaceChildren();
       for (const [index, item] of result.items.slice(0, 12).entries()) {
         const card = this.button('', () => this.openViewer(result, index), 'album-direct-photo');
-        card.dataset.photoId = item.id; card.setAttribute('aria-label', '查看 ' + item.name);
+        card.dataset.photoId = item.id; card.dataset.favorite = String(!!item.favorite); card.setAttribute('aria-label', '查看 ' + item.name);
         const img = document.createElement('img'); img.alt = ''; img.decoding = 'async'; img.dataset.src = '/photo-album/thumb/' + item.id;
         card.append(this.node('span', '正在读取预览'), img); this.$('album-direct-grid').append(card); this.observe(img);
       }

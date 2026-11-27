@@ -121,3 +121,18 @@ warning: failed to release PIKG staging lease: RPC call error: Failed due to rea
 62 项 Python、42 项 Node 回归通过，无跳过；桌面与 390px/320px 浏览器检查完成。十万条合成照片形成 5,406 个相册，首次聚合约 520 ms，缓存分页约 21 ms，接口每页 60 个卡片。复现与测试边界见 `docs/albums.md`。
 
 未更新运行中的 Luz 或 BuckyOS，没有读取或修改私人图库，没有新第三方依赖。仅原有本地 API 扩展，未修改 BuckyOS 协议、CLI 或共享类型，系统分发 skills 不受影响；README、AGENTS 和相关接口文档已同步。真实设备、公网 SSO 和原图库冷预览仍未验证。
+
+
+## 2026-11-27：0.3.0 收藏、键盘、移动端与真实部署
+
+前一批相册功能已提交 `1535d32`。本批收藏使用 Luz SQLite schema 4，复用 owner 鉴权及同源写入边界，提供收藏页、星标、F 快捷键、跨设备状态读取与失败重试。补充照片/相册键盘导航、手机四栏导航、大图工具栏与手势判定。修复星标样式覆盖时间轴绝对定位以及保存期间关闭/重开大图的竞态。
+
+完整 Python 70 项通过；收藏查询优化及 payload 清单修改后相关 35 项再次通过；Node 51 项通过，脚本语法检查通过，无跳过。真实 FFmpeg 与 gateway 由环境变量显式指定。详细接口、限制与性能结果见 `docs/favorites.md`。没有第三方依赖、BuckyOS 系统协议或共享类型变更；本仓库 README/AGENTS/索引和相册文档已同步，BuckyOS 内置技能无实现变更，不需要修改。
+
+真实安装从 0.1.4 升至 0.3.0，原索引 149,772 条，升级前代码/配置/数据库备份置于 `.local/runtime-backups/`，定位记录在 `.local/latest-runtime-backup.json`；SQLite quick_check 为 ok。native 后台与 Web PIKG 同步部署，保留 App DID 和现有实例、照片 ID、预览缓存。未改动原照片。BuckyOS 原先未运行，按已激活的现有配置启动 node_daemon，没有重装系统。
+
+实际 CLI 的 `app fetch --plan` 只生成 fresh-install 计划，不能覆盖已有 App；升级应使用不带 `--plan` 的 `app install <PIKG>`，已修正 README。升级任务成功、校验 12 项通过；第一次完成后有 staging lease 释放过期警告，不影响部署结果，记录留在 `.local/favorites-upgrade.log`。不把任务成功单独当成浏览器验收：另外比对部署与源码、核对网关内容和鉴权，并由用户确认日常浏览器显示新版且能浏览真实照片。
+
+自动化浏览器已验证 native 入口的新页面与登录提示；该浏览器没有 owner 会话，未在真实账号下自动新增收藏。真实索引性能通过只读查询测量；收藏写入、跨页和布局的自动化验证使用隔离夹具。真实手机触摸、弱网、公网下载耗时和全库元数据完成后的最终性能仍未验证。
+
+最终部署核验：12 个运行文件与源码完全一致；本机、HTTPS native 路径和 HTTPS 应用根入口的 HTML 摘要均与源码匹配。149,772 个原索引 ID 全部保留，schema 4，quick_check 为 ok；真实库收藏仍为 0，未加入测试收藏。匿名 status、收藏读取及收藏写入均返回 401。部署回读见忽略的 .local/favorites-deployment-audit.json。测试夹具进程已停止，真实 Luz 与 BuckyOS 保持运行。

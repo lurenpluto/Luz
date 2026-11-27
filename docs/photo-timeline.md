@@ -26,7 +26,7 @@
 - `anchor_offset`：锚点的全局序号，不存在为 `null`。`offset` 是实际返回页的起点。
 - 锚点和分页请求仍遵守 owner 鉴权、筛选范围及 `revision` 检查；未增加原图写入接口。
 
-主要入口为 `web/timeline.js`（布局、窗口、年月与大图位置）、`web/app.js`（现有来源/设置/会话连接）、`library.py` 与 `server.py`（页首日期和锚点）。没有新依赖、schema 迁移或 BuckyOS 系统协议变化。`install_host.py` 与 `container/prepare.py` 已加入新脚本；PIKG 的 `web` 目录规则自动包含它。版本和身份仍为 0.2.0 / photo-album，本轮没有发布安装包。
+主要入口为 `web/timeline.js`（布局、窗口、年月与大图位置）、`web/app.js`（现有来源/设置/会话连接）、`library.py` 与 `server.py`（页首日期和锚点）。没有新依赖、schema 迁移或 BuckyOS 系统协议变化。`install_host.py` 与 `container/prepare.py` 已加入新脚本；PIKG 的 `web` 目录规则自动包含它。当前随 0.3.0 发布，应用身份仍为 photo-album。收藏页复用相同虚拟时间轴；取消收藏后按原照片 ID 恢复位置，锚点已移除时回到相邻位置。
 
 ## 十万记录复现
 

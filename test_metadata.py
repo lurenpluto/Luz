@@ -480,6 +480,7 @@ class PayloadTests(unittest.TestCase):
                            check=True, capture_output=True, timeout=10)
             payload = root / ".local" / "container-project" / "payload"
             self.assertTrue((payload / "web" / "albums.js").is_file())
+            self.assertTrue((payload / "web" / "favorites.js").is_file())
             subprocess.run([sys.executable, "-c", "import metadata, album_catalog, library, server"],
                            cwd=payload, check=True, capture_output=True, timeout=10)
 

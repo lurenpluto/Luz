@@ -24,7 +24,7 @@ def main():
         shutil.copy2(source / name, payload / name)
     shutil.copy2(source / "container" / "main.py", payload / "main.py")
     (payload / "web").mkdir(exist_ok=True)
-    for name in ("index.html", "app.js", "timeline.js", "albums.js", "style.css", "icon.svg"):
+    for name in ("index.html", "app.js", "timeline.js", "albums.js", "favorites.js", "style.css", "icon.svg"):
         shutil.copy2(source / "web" / name, payload / "web" / name)
     (payload / "buckyos_script.json").write_text(json.dumps({"entry": "main.py"}), encoding="utf-8")
     (payload / "release.json").write_text(json.dumps({"version": args.version}), encoding="utf-8")
